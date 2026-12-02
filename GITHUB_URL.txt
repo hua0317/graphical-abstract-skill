@@ -1,2 +1,3 @@
-https://github.com/REPLACE-WITH-YOUR-ACCOUNT/graphical-abstract
-本项为占位链接：参赛者决定本期不提供 GitHub 公开链接，自愿放弃该附加分（按规则本项计 0 分，其余评分项不受影响）。作品即本提交目录全部内容。
+https://github.com/hua0317/graphical-abstract-skill
+SKILL.md
+仓库公开可匿名访问，内容与本提交目录一致：SKILL.md 为 Skill 本体，scripts/ 为运行脚本，docs/ 为规范与失败分析，templates/ 与 examples/ 为模板和最小示例。
