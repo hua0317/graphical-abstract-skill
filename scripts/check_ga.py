@@ -179,7 +179,32 @@ def check_chart_panel(pid, chart_data, texts, fmap, rep):
                 rep.error("chart", "panel %s series '%s': quote not "
                           "found verbatim in %s" % (pid, name, sf))
                 continue
-            for vs in (s.get("value_strings") or []):
+            vss = list(s.get("value_strings") or [])
+            if not vss and vals:
+                # value_strings omitted: derive spellings from the
+                # plotted values so the check still bites
+                missing = []
+                for v in vals:
+                    cands = {str(v)}
+                    try:
+                        fv = float(v)
+                        if fv == int(fv):
+                            cands.add(str(int(fv)))
+                    except (TypeError, ValueError):
+                        pass
+                    if not any(c in quote for c in cands):
+                        missing.append(v)
+                if missing:
+                    rep.error("chart", "panel %s series '%s': values %s "
+                              "not present in its evidence quote "
+                              "(derived spellings checked)"
+                              % (pid, name, missing))
+                else:
+                    rep.warn("chart", "panel %s series '%s': "
+                             "value_strings not declared; verified "
+                             "derived numeric spellings against the "
+                             "quote" % (pid, name))
+            for vs in vss:
                 if vs not in quote:
                     rep.error("chart", "panel %s series '%s': value %s "
                               "not present in its evidence quote"
@@ -260,6 +285,21 @@ def check_schema(spec, rep):
         rep.error("schema", "duplicate panel id '%s'" % dup)
     if not (spec.get("title") or "").strip():
         rep.warn("schema", "figure title empty")
+    cv = spec.get("canvas") or {}
+    w, h = cv.get("width"), cv.get("height")
+    if not isinstance(w, int) or not isinstance(h, int):
+        rep.warn("schema", "canvas width/height not set as integers; "
+                 "defaults 1200x760 apply")
+    else:
+        if w > 3000 or h > 3000:
+            rep.warn("schema", "canvas %dx%d unusually large; check "
+                     "print/readability targets" % (w, h))
+        if w < 600 or h < 400:
+            rep.warn("schema", "canvas %dx%d too small for a readable "
+                     "multi-panel abstract" % (w, h))
+    cols = (spec.get("layout") or {}).get("columns")
+    if cols is not None and (not isinstance(cols, int) or cols < 1):
+        rep.error("schema", "layout.columns must be a positive integer")
     return panels
 
 

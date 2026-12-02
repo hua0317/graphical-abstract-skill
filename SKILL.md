@@ -136,7 +136,8 @@ python $SK/scripts/run_case.py --case /input/case.json --input /input \
   真实产物（editable_source→SVG 全文、export_artifact→导出报告、content_map→
   来源映射（编辑模式为修改记录）、compliance_checks→核对报告），Agent 已手填的
   字段不覆盖；sources/evidence/uncertainties 同步用真实材料清单与 narrative
-  证据填充，不留骨架占位符。
+  证据填充，不留骨架占位符；not_in_material 要素自动汇入 uncertainties，
+  evidence_status=inferred 的条目自动汇入 human_confirm。
 
 ### 3. 合成与导出（分步路径；run_case 即这些步骤的串联）
 

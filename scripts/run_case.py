@@ -35,8 +35,13 @@ import subprocess
 import sys
 import time
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
+# UTF-8 stdio without re-wrapping (re-wrapping closes the console buffer
+# for any outer wrapper when this module is imported, not just executed)
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -184,7 +189,40 @@ def auto_answers(answers_path, case, spec, parsed_dir, artifacts,
     for w in summary.get("warnings") or []:
         if w not in cur:
             cur.append(w)
+    # narrative roles marked not_in_material MUST surface here (the
+    # gate's warning demands it) — collect them automatically
+    if isinstance(spec, dict):
+        for role, entry in (spec.get("narrative") or {}).items():
+            if isinstance(entry, dict) \
+                    and entry.get("status") == "not_in_material":
+                msg = ("narrative role '%s' marked not_in_material: %s"
+                       % (role, entry.get("reason")))
+                if msg not in cur:
+                    cur.append(msg)
     ans["uncertainties"] = cur
+    # human confirmation: every element the agent marked as inferred
+    if isinstance(spec, dict):
+        hc = ans.get("human_confirm")
+        if not isinstance(hc, list):
+            hc = []
+
+        def scan(obj, path):
+            if isinstance(obj, dict):
+                if obj.get("evidence_status") == "inferred":
+                    label = (obj.get("label") or obj.get("id")
+                             or obj.get("text") or path)
+                    item = "inferred (not verbatim in material): %s" \
+                        % str(label)[:80]
+                    if item not in hc:
+                        hc.append(item)
+                for k, v in obj.items():
+                    scan(v, "%s.%s" % (path, k))
+            elif isinstance(obj, list):
+                for i, v in enumerate(obj):
+                    scan(v, "%s[%d]" % (path, i))
+
+        scan(spec.get("panels") or [], "panels")
+        ans["human_confirm"] = hc
     with open(answers_path, "w", encoding="utf-8") as f:
         json.dump(ans, f, ensure_ascii=False, indent=1)
     return ans

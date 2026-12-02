@@ -26,6 +26,7 @@
 | 16 | 外部输入文件带 BOM 导致解析失败 | case.json 读不出 → 契约字段丢失 | 全部 JSON 读取按 utf-8-sig 容错 |
 | 17 | 图表类别标签过长互相重叠 | 图面不可读、评委无法核对 | chart_std 按栏宽截断并加省略号，完整标签保留在 chart_data.json，截断以 warning 进入核对报告 |
 | 18 | 来源/版本无法复核 | "这个数值来自哪份材料的哪个版本"无法回答 | extract 对每份材料记录 SHA256；sources 带哈希指纹；change_log 记 python/skill/材料版本；export_report 记工具版本 |
+| 19 | quote 模式漏写 value_strings 导致数值核验空转 | 引文绑定形同虚设 | 核对器缺省时从绘制值推导整数/小数拼写继续核对：引文不含该数值按 error，推导核对通过按 warning 提示补声明 |
 
 ## 回归题集（可复跑）
 
