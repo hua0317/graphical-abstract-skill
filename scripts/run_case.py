@@ -133,14 +133,34 @@ def auto_answers(answers_path, case, spec, parsed_dir, artifacts,
             res[f] = val
 
     ans["result"] = res
-    # honest sources: actual input materials + produced artifacts
+    # honest sources: actual input materials (with version fingerprints)
+    # + produced artifacts
     mats = read_json(os.path.join(parsed_dir, "materials.json")) or []
-    srcs = ["%s (%s)" % (m.get("path"), m.get("role"))
-            for m in mats if m.get("role") not in (None, "case", "task")]
+    srcs = []
+    for m in mats:
+        if m.get("role") in (None, "case", "task"):
+            continue
+        h = (m.get("sha256") or "")[:12]
+        srcs.append("%s (%s%s)" % (m.get("path"), m.get("role"),
+                                   ", sha256:" + h if h else ""))
     srcs += [os.path.basename(p) for p in artifacts.values()
              if p and os.path.isfile(p)]
     if not ans.get("sources"):
         ans["sources"] = srcs
+    # version record for independent review (rubric: 来源、版本、导出记录)
+    import platform
+    clog = ans.get("change_log")
+    if not isinstance(clog, list):
+        clog = []
+    clog.append({
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "event": "run_case assembly",
+        "versions": {
+            "python": platform.python_version(),
+            "skill": "graphical-abstract 1.1",
+            "materials": {os.path.basename(m.get("path") or "?"):
+                          (m.get("sha256") or "")[:16] for m in mats}}})
+    ans["change_log"] = clog
     # evidence: narrative-level verbatim bindings (genuinely derived)
     if not ans.get("evidence") and isinstance(spec, dict):
         evs = []
@@ -254,6 +274,9 @@ def main():
 
     # ---- 3. export -------------------------------------------------
     svg = os.path.join(figdir, "figure.svg")
+    layout = os.path.join(figdir, "layout_ga.json")
+    export_rep = os.path.join(figdir, "export_report.json")
+    change_recs = os.path.join(figdir, "change_records.json")
     if os.path.isfile(svg):
         rc, tail = stage([
             os.path.join(HERE, "export_figure.py"),
@@ -281,6 +304,15 @@ def main():
             problems.append("edits.json present but no editable source "
                             "(no generated figure, no source SVG)")
         else:
+            # preserve the base figure's export report before the edited
+            # export overwrites export_report.json in the same directory
+            if os.path.isfile(export_rep):
+                try:
+                    import shutil
+                    shutil.copyfile(export_rep, os.path.join(
+                        figdir, "export_report_base.json"))
+                except Exception:  # noqa: BLE001
+                    pass
             rc, tail = stage([
                 os.path.join(HERE, "edit_svg.py"),
                 "--source", source, "--edits", edits_path,
@@ -301,9 +333,6 @@ def main():
 
     # ---- 4. hard gate ----------------------------------------------
     gate_errors = []
-    layout = os.path.join(figdir, "layout_ga.json")
-    export_rep = os.path.join(figdir, "export_report.json")
-    change_recs = os.path.join(figdir, "change_records.json")
     gate_report = os.path.join(checkdir, "check_ga.json")
     if args.skip_check:
         problems.append("hard gate skipped by --skip-check")
@@ -373,7 +402,9 @@ def main():
     includes = [p for p in [primary_svg, svg if edit_mode else None,
                             artifacts["png"], artifacts["pdf"],
                             spec_path, content_map, gate_report,
-                            export_rep, change_recs]
+                            export_rep,
+                            os.path.join(figdir, "export_report_base.json"),
+                            change_recs]
                 if p and os.path.isfile(p)]
     case_doc = read_json(args.case) or {}
     auto_answers(answers, case_doc, spec or {}, parsed, artifacts,

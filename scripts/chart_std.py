@@ -220,14 +220,23 @@ def render_chart_svg(pid, lay, font):
                                  'fill="#222222">%s</text>'
                                  % (esc(pid), si, ci, x, y - 6, FS_SMALL,
                                     esc(font), esc(fmt_num(v))))
-    # category labels
+    # category labels (truncate to the slot width so neighbours never
+    # overlap; the full label stays in chart_data.json and the element id)
     for ci, cat in enumerate(cats):
         cx = ML + slot * ci + slot / 2.0
+        shown = cat
+        max_chars = max(2, int((slot - 4) / (FS_SMALL * 0.62)))
+        if len(shown) > max_chars:
+            shown = shown[:max_chars - 1] + "…"
+            lay["warnings"].append(
+                "category label truncated on canvas: '%s' -> '%s' "
+                "(full label preserved in chart_data.json)"
+                % (cat, shown))
         parts.append('<text id="xtick:%s:c%d" x="%.1f" y="%d" '
                      'text-anchor="middle" font-size="%d" font-family="%s" '
                      'fill="#333333">%s</text>'
                      % (esc(pid), ci, cx, MT + ph + 14, FS_SMALL,
-                        esc(font), esc(cat)))
+                        esc(font), esc(shown)))
     # axis titles (unit appended to y label by construction -> legend-free
     # unit consistency)
     ylab = lay["y_label"] + (" (%s)" % lay["unit"] if lay["unit"] else "")

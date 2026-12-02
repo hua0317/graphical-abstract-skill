@@ -118,6 +118,8 @@ def check_chart_panel(pid, chart_data, texts, fmap, rep):
     if not chart_data.get("unit"):
         rep.warn("chart", "panel %s: unit missing; add it or record why "
                  "the values are unitless" % pid)
+    for w in chart_data.get("warnings") or []:
+        rep.warn("chart", "panel %s: %s" % (pid, w))
     series = chart_data.get("series") or []
     cats = chart_data.get("categories") or []
     if len(series) > 1:

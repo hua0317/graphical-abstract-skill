@@ -205,7 +205,14 @@ def export(svg, outdir, formats, dpi):
     layout_path = os.path.join(os.path.dirname(os.path.abspath(svg)),
                                "layout.json")
     base = os.path.splitext(os.path.basename(svg))[0]
+    versions = {"python": sys.version.split()[0]}
+    try:
+        import cairosvg  # noqa: F401
+        versions["cairosvg"] = getattr(cairosvg, "__version__", "?")
+    except Exception:  # noqa: BLE001
+        pass
     report = {"ts": now_iso(), "svg": os.path.abspath(svg),
+              "versions": versions,
               "requested_formats": formats, "dpi": dpi, "exports": {}}
     for fmt in formats:
         out = os.path.join(outdir, "%s.%s" % (base, fmt))

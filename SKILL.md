@@ -103,6 +103,9 @@ ga_spec 骨架（narrative 四要素就位、panels 故意留空——面板必�
 - 每个面板标 `role`（problem/method/result/conclusion）与 `title`；渲染时自动加角色
   色签与阅读顺序连接符。
 - `canvas`/`layout.columns`：画布与栅格列数（默认 1200×760、2 列）。
+- **分块写文件**：单次回复有 token 上限，ga_spec.json 较大时用文件编辑工具分
+  2–3 次写入（先写 narrative 与前半 panels，再追加其余 panels），避免 JSON 被
+  截断；写完用 `python -m json.tool` 验证可解析再进入渲染。
 - `scale_bar`（可选）：任务或材料要求比例尺时声明
   `{"label": "100 μm", "evidence": {...}}`，核对器逐字命中证据；未要求
   时省略。图例（机制/图表面板自动生成）、单位（图表轴标签）、比例尺

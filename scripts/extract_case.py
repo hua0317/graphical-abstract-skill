@@ -40,6 +40,21 @@ DATA_EXT = (".csv", ".tsv")
 EDIT_EXT = (".svg", ".drawio", ".xml")
 
 
+def file_sha256(path, limit=64 * 1024 * 1024):
+    """Content hash = the material's version fingerprint for review."""
+    import hashlib
+    try:
+        if os.path.getsize(path) > limit:
+            return None
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _filled_json(path, key):
     """True when path holds a JSON object whose `key` is non-empty —
     i.e. the Agent already authored content that must not be
@@ -150,7 +165,8 @@ def guess_roles(paths, case):
         elif low.endswith((".xlsx", ".xls", ".ods")):
             role = "source_data_binary"
         materials.append({"path": p, "role": role,
-                          "size_bytes": os.path.getsize(p)})
+                          "size_bytes": os.path.getsize(p),
+                          "sha256": file_sha256(p)})
     n_src = sum(1 for m in materials
                 if m["role"] in ("source_pdf", "source_text"))
     if n_src == 0:

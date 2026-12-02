@@ -123,7 +123,11 @@ SVG/drawio 图源），自动清点于 `parsed/materials.json`。
   必须绑定源表或逐字引文，核对器逐项重算/命中复核；xlsx 等二进制表
   先转 CSV/TSV 或改用 quote 绑定（extract 会如实警告）。
 - 缩放保护：面板合成只缩不放，缩放 <0.55 记录 layout warning（文字过小
-  风险），文本面板高度按内容自适应。
+  风险），文本面板高度按内容自适应；图表类别标签按栏宽截断（省略号 +
+  warning，完整标签在 chart_data.json）。
+- 版本记录：每份输入材料记录 SHA256（materials.json、result.json 的
+  sources 与 change_log.versions）；export_report 记录 python 与导出
+  工具版本；编辑模式保留基图与改后图两份导出报告。
 - 编辑对象：SVG（drawio 可先导出 SVG 再编辑）；仅有位图时按可见内容重绘
   并在 uncertainties 说明。
 - 限制：机制布局为确定性启发式（拓扑列 + 重心排序 + 交叉规避），个别复杂

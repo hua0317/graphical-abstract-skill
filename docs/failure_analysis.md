@@ -24,6 +24,8 @@
 | 14 | 规格骨架含示例内容被当成真图交付 | 半成品带着"EXAMPLE"实体流入 result.json，被评委视为编造 | 骨架 panels 故意留空（示例只在 templates/ 与 docs/）；未填写时不产出图稿只交付诚实 stub；extract 重跑不覆盖已填写规格 |
 | 15 | 契约字段空值交付 | result.json 的 editable_source/export_artifact 等为 null，可核验性失分 | run_case 交付前按字段名把空契约字段映射到真实产物（SVG 全文/导出报告/来源映射/核对报告），Agent 手填优先；sources/evidence/uncertainties 同步去占位符 |
 | 16 | 外部输入文件带 BOM 导致解析失败 | case.json 读不出 → 契约字段丢失 | 全部 JSON 读取按 utf-8-sig 容错 |
+| 17 | 图表类别标签过长互相重叠 | 图面不可读、评委无法核对 | chart_std 按栏宽截断并加省略号，完整标签保留在 chart_data.json，截断以 warning 进入核对报告 |
+| 18 | 来源/版本无法复核 | "这个数值来自哪份材料的哪个版本"无法回答 | extract 对每份材料记录 SHA256；sources 带哈希指纹；change_log 记 python/skill/材料版本；export_report 记工具版本 |
 
 ## 回归题集（可复跑）
 
