@@ -126,6 +126,15 @@ python $SK/scripts/run_case.py --case /input/case.json --input /input \
 `exceptions`/`uncertainties`；规格未填（panels 为空）时不产出图稿，避免交付含
 示例占位内容的半成品。第 3–5 节是同一链路的分步说明，用于调试与精细控制。
 
+- **编辑模式自动识别**：`/app/work/edits.json` 存在时 run_case 自动走保源编辑——
+  已生成图稿则改在生成图上（模式 A，完整 check_ga 门禁 + change_records）；
+  否则改在材料中的既有 SVG 上（模式 B，check_figure `--svg-level basic`）。
+- **契约字段自动落位**：交付前 run_case 把 output_contract 的空字段按名称映射到
+  真实产物（editable_source→SVG 全文、export_artifact→导出报告、content_map→
+  来源映射（编辑模式为修改记录）、compliance_checks→核对报告），Agent 已手填的
+  字段不覆盖；sources/evidence/uncertainties 同步用真实材料清单与 narrative
+  证据填充，不留骨架占位符。
+
 ### 3. 合成与导出（分步路径；run_case 即这些步骤的串联）
 
 ```bash

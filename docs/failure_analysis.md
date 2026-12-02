@@ -22,6 +22,8 @@
 | 12 | 二进制数据表（xlsx）数值无法核验 | 图表数值溯源断链 | extract 如实警告；改用 quote 模式绑定原文逐字句，或先转 CSV/TSV 并把转换写入 uncertainties |
 | 13 | 流程拼接消耗模型预算（8+ 步流水线，64 请求/900 秒内走不完） | 预算耗尽在流程中段，只剩 stub | `run_case.py` 一键串联 extract→build→export→check→content_map→result；Agent 只需"读解析产物、写 ga_spec、跑一条命令"；任何阶段失败保留诚实 partial |
 | 14 | 规格骨架含示例内容被当成真图交付 | 半成品带着"EXAMPLE"实体流入 result.json，被评委视为编造 | 骨架 panels 故意留空（示例只在 templates/ 与 docs/）；未填写时不产出图稿只交付诚实 stub；extract 重跑不覆盖已填写规格 |
+| 15 | 契约字段空值交付 | result.json 的 editable_source/export_artifact 等为 null，可核验性失分 | run_case 交付前按字段名把空契约字段映射到真实产物（SVG 全文/导出报告/来源映射/核对报告），Agent 手填优先；sources/evidence/uncertainties 同步去占位符 |
+| 16 | 外部输入文件带 BOM 导致解析失败 | case.json 读不出 → 契约字段丢失 | 全部 JSON 读取按 utf-8-sig 容错 |
 
 ## 回归题集（可复跑）
 

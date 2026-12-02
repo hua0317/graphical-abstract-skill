@@ -62,11 +62,112 @@ def stage(cmd, timeout=600):
 
 
 def read_json(p, default=None):
+    # utf-8-sig: tolerate a BOM in externally supplied case/spec files
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:
             return json.load(f)
     except Exception:  # noqa: BLE001
         return default
+
+
+def auto_answers(answers_path, case, spec, parsed_dir, artifacts,
+                 problems):
+    """Fill answers.json before build_result so every output_contract
+    field carries REAL content instead of null.
+
+    Only empty fields are auto-filled (agent-authored values win).
+    Mapping is by field-name keywords; unmatched fields stay null and
+    are honestly listed as missing by build_result. @file: references
+    are inlined by build_result (text artifacts only).
+    """
+    ans = read_json(answers_path)
+    if not isinstance(ans, dict):
+        ans = {}
+    res = ans.get("result")
+    if not isinstance(res, dict):
+        res = {}
+
+    oc = case.get("output_contract") or case.get("output-contract") or {}
+    if isinstance(oc, dict):
+        fields = list(oc.keys())
+    elif isinstance(oc, list):
+        fields = [(i if isinstance(i, str) else
+                   (i.get("name") or i.get("field") or i.get("key")))
+                  for i in oc]
+        fields = [f for f in fields if f]
+    else:
+        fields = [oc] if isinstance(oc, str) and oc else []
+
+    def empty(v):
+        return v is None or v == "" or v == [] or v == {}
+
+    def ref(name):
+        p = artifacts.get(name)
+        return "@file:" + p if p and os.path.isfile(p) else None
+
+    for f in fields:
+        if f in ("case_id", "status") or not empty(res.get(f)):
+            continue
+        low = f.lower()
+        val = None
+        if "edit" in low or ("source" in low and "resource" not in low) \
+                or "svg" in low or "figure" in low or "abstract" in low \
+                or "diagram" in low:
+            val = ref("edited_svg") or ref("svg")
+        elif "export" in low or "png" in low or "pdf" in low \
+                or "artifact" in low or "preview" in low:
+            val = ref("export_report")
+        elif "map" in low or "trace" in low or "provenance" in low:
+            # edit-only runs have no generated figure; the change
+            # records are the element->source mapping there
+            val = ref("content_map") or ref("change_records")
+        elif "complian" in low or "check" in low or "verif" in low:
+            val = ref("check_report")
+        elif "except" in low:
+            val = problems or []
+        elif "uncert" in low or "limit" in low:
+            val = problems or []
+        elif "spec" in low:
+            val = ref("spec")
+        if val is not None:
+            res[f] = val
+
+    ans["result"] = res
+    # honest sources: actual input materials + produced artifacts
+    mats = read_json(os.path.join(parsed_dir, "materials.json")) or []
+    srcs = ["%s (%s)" % (m.get("path"), m.get("role"))
+            for m in mats if m.get("role") not in (None, "case", "task")]
+    srcs += [os.path.basename(p) for p in artifacts.values()
+             if p and os.path.isfile(p)]
+    if not ans.get("sources"):
+        ans["sources"] = srcs
+    # evidence: narrative-level verbatim bindings (genuinely derived)
+    if not ans.get("evidence") and isinstance(spec, dict):
+        evs = []
+        for role, entry in (spec.get("narrative") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            ev = entry.get("evidence") or {}
+            if entry.get("statement") and ev.get("quote"):
+                evs.append({"claim": "%s: %s" % (role,
+                                                 entry["statement"]),
+                            "source_file": ev.get("source_file"),
+                            "locator": ev.get("locator"),
+                            "quote": ev.get("quote")})
+        if evs:
+            ans["evidence"] = evs
+    # uncertainties: real ones, not the skeleton placeholder
+    placeholder = {"run started; figure not built yet"}
+    cur = [u for u in (ans.get("uncertainties") or [])
+           if u not in placeholder]
+    summary = read_json(os.path.join(parsed_dir, "summary.json")) or {}
+    for w in summary.get("warnings") or []:
+        if w not in cur:
+            cur.append(w)
+    ans["uncertainties"] = cur
+    with open(answers_path, "w", encoding="utf-8") as f:
+        json.dump(ans, f, ensure_ascii=False, indent=1)
+    return ans
 
 
 def patch_result(outdir, **fields):
@@ -119,6 +220,7 @@ def main():
     checkdir = os.path.join(work, "check")
     spec_path = args.spec or os.path.join(work, "ga_spec.json")
     answers = os.path.join(work, "answers.json")
+    edits_path = os.path.join(work, "edits.json")
     problems = []
 
     # ---- 1. extract ------------------------------------------------
@@ -138,8 +240,9 @@ def main():
     # ---- 2. build --------------------------------------------------
     spec = read_json(spec_path)
     if not spec or not spec.get("panels"):
-        problems.append("spec_not_filled: ga_spec.json has no panels; "
-                        "skeleton delivered instead")
+        if not os.path.isfile(edits_path):
+            problems.append("spec_not_filled: ga_spec.json has no "
+                            "panels; skeleton delivered instead")
     else:
         rc, tail = stage([
             os.path.join(HERE, "build_ga.py"),
@@ -160,20 +263,78 @@ def main():
             problems.append("export_figure rc=%d: %s" % (rc, tail[-300:]))
             eprint(tail)
 
+    # ---- 3E. edit mode (edits.json present) -------------------------
+    # Mode A: edits applied to the generated figure (full check_ga gate).
+    # Mode B: edits applied to an external source SVG from the materials
+    # (check_figure --svg-level basic gate).
+    edited_svg = os.path.join(figdir, "figure_edited.svg")
+    edit_mode = None
+    if os.path.isfile(edits_path):
+        srcs_doc = read_json(os.path.join(parsed, "sources.json")) or {}
+        editable = srcs_doc.get("editable_sources") or []
+        first_editable = None
+        if editable:
+            first_editable = (editable[0] if isinstance(editable[0], str)
+                              else editable[0].get("path"))
+        source = svg if os.path.isfile(svg) else first_editable
+        if not source:
+            problems.append("edits.json present but no editable source "
+                            "(no generated figure, no source SVG)")
+        else:
+            rc, tail = stage([
+                os.path.join(HERE, "edit_svg.py"),
+                "--source", source, "--edits", edits_path,
+                "--outdir", figdir])
+            if rc == 0 and os.path.isfile(edited_svg):
+                edit_mode = "A" if source == svg else "B"
+                rc2, tail2 = stage([
+                    os.path.join(HERE, "export_figure.py"),
+                    "--svg", edited_svg, "--outdir", figdir,
+                    "--formats", args.formats])
+                if rc2 != 0:
+                    problems.append("export of edited figure rc=%d"
+                                    % rc2)
+            else:
+                problems.append("edit_svg failed rc=%d: %s"
+                                % (rc, tail[-300:]))
+                eprint(tail)
+
     # ---- 4. hard gate ----------------------------------------------
     gate_errors = []
     layout = os.path.join(figdir, "layout_ga.json")
     export_rep = os.path.join(figdir, "export_report.json")
+    change_recs = os.path.join(figdir, "change_records.json")
+    gate_report = os.path.join(checkdir, "check_ga.json")
     if args.skip_check:
         problems.append("hard gate skipped by --skip-check")
-    elif os.path.isfile(svg) and os.path.isfile(layout):
+    elif edit_mode == "B":
+        gate_report = os.path.join(checkdir, "check_report.json")
         rc, tail = stage([
-            os.path.join(HERE, "check_ga.py"),
-            "--spec", spec_path, "--svg", svg, "--layout", layout,
-            "--parsed", parsed, "--export-report", export_rep,
+            os.path.join(HERE, "check_figure.py"),
+            "--spec", spec_path, "--svg", edited_svg,
+            "--parsed", parsed, "--svg-level", "basic",
+            "--change-records", change_recs,
+            "--export-report", export_rep,
             "--outdir", checkdir])
         if rc != 0:
-            rep = read_json(os.path.join(checkdir, "check_ga.json"))
+            rep = read_json(gate_report)
+            if rep:
+                gate_errors = [e.get("message", str(e))
+                               for e in rep.get("errors", [])][:20]
+            problems.append("edit-mode-B gate failed: %s"
+                            % ("; ".join(gate_errors[:5]) or tail[-300:]))
+            eprint(tail)
+    elif os.path.isfile(svg) and os.path.isfile(layout):
+        gate_svg = edited_svg if edit_mode == "A" else svg
+        cmd = [os.path.join(HERE, "check_ga.py"),
+               "--spec", spec_path, "--svg", gate_svg,
+               "--layout", layout, "--parsed", parsed,
+               "--export-report", export_rep, "--outdir", checkdir]
+        if edit_mode == "A":
+            cmd += ["--change-records", change_recs]
+        rc, tail = stage(cmd)
+        if rc != 0:
+            rep = read_json(gate_report)
             if rep:
                 gate_errors = [e.get("message", str(e))
                                for e in rep.get("errors", [])][:20]
@@ -192,23 +353,31 @@ def main():
             "--spec", spec_path, "--figure-dir", figdir,
             "--out", content_map,
             "--export-report", export_rep,
-            "--check-report", os.path.join(checkdir, "check_ga.json"),
-            "--change-records-out",
-            os.path.join(figdir, "change_records.json")])
+            "--check-report", gate_report,
+            "--change-records-out", change_recs])
         if rc != 0:
             problems.append("build_content_map rc=%d" % rc)
 
     # ---- 6. assemble result ----------------------------------------
     status = "success" if not problems else "partial"
-    includes = [p for p in (svg,
-                            os.path.join(figdir, "figure.png"),
-                            os.path.join(figdir, "figure.pdf"),
-                            spec_path, content_map,
-                            os.path.join(checkdir, "check_ga.json"),
-                            export_rep,
-                            os.path.join(figdir, "change_records.json"))
-                if os.path.isfile(p)]
-    ans = read_json(answers) or {"result": {}}
+    primary_svg = edited_svg if edit_mode else svg
+    artifacts = {
+        "svg": svg, "edited_svg": edited_svg if edit_mode else None,
+        "png": os.path.join(figdir, "figure_edited.png" if edit_mode
+                            else "figure.png"),
+        "pdf": os.path.join(figdir, "figure_edited.pdf" if edit_mode
+                            else "figure.pdf"),
+        "spec": spec_path, "content_map": content_map,
+        "check_report": gate_report, "export_report": export_rep,
+        "change_records": change_recs}
+    includes = [p for p in [primary_svg, svg if edit_mode else None,
+                            artifacts["png"], artifacts["pdf"],
+                            spec_path, content_map, gate_report,
+                            export_rep, change_recs]
+                if p and os.path.isfile(p)]
+    case_doc = read_json(args.case) or {}
+    auto_answers(answers, case_doc, spec or {}, parsed, artifacts,
+                 problems)
     rc, tail = stage([
         os.path.join(HERE, "build_result.py"),
         "--case", args.case, "--answers", answers,
