@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Hard verification gate for graphical abstracts (check_ga.py).
+
+Layered checks, all evidence-bound; ANY error -> exit code 1 and the
+figure must NOT be delivered as a final result:
+
+  narrative   four-element story (problem/method/result/conclusion):
+              every statement needs a verbatim evidence quote found in
+              the parsed source materials; a role explicitly marked
+              {"status": "not_in_material", "reason": ...} downgrades to
+              a warning (and must also appear in uncertainties)
+  schema      panel ids unique, kinds/roles valid, canvas sane
+  mechanism   each mechanism/flow panel is gated by the full
+              check_figure.py pipeline as a subprocess (evidence,
+              coverage, legend, semantics, compartments, numbers,
+              readability, fonts)
+  chart       every plotted value is RE-VERIFIED against the raw source
+              (table mode: recomputed from the CSV/TSV/JSON cell;
+              quote mode: verbatim quote hit + value string in quote);
+              axis labels/unit present, multi-series charts fully named,
+              legend entries match series
+  text        every bullet carries a verbatim evidence quote
+  master      figure.svg parses, every panel group present, real <text>
+              elements, canvas matches layout, glyph coverage via
+              fonts.py (degrades to warning without matplotlib)
+  exports     delegated to check_figure.check_exports (dpi, pixel
+              inspection, blank detection)
+  edit        change_records.json consistency (edit mode)
+
+Usage:
+  python check_ga.py --spec /app/work/ga_spec.json \
+      --svg /app/work/figure/figure.svg \
+      --layout /app/work/figure/layout_ga.json \
+      --parsed /app/work/parsed \
+      --export-report /app/work/figure/export_report.json \
+      --outdir /app/work/check
+"""
+import argparse
+import csv
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import eprint, norm_ws, read_json, read_text, write_json
+from check_figure import (Report, load_corpus, check_evidence,
+                          check_exports, check_edit_records)
+import fonts
+
+ROLES = ("problem", "method", "result", "conclusion")
+PANEL_KINDS = ("mechanism", "flow", "chart", "text")
+SVG_NS = "{http://www.w3.org/2000/svg}"
+
+
+def build_file_map(parsed_dir):
+    fmap = {}
+    mats = read_json(os.path.join(parsed_dir, "materials.json"),
+                     default=[]) or []
+    for m in mats:
+        p = m.get("path")
+        if p and os.path.isfile(p):
+            fmap[os.path.basename(p)] = p
+    dfs = read_json(os.path.join(parsed_dir, "datafiles.json"),
+                    default=[]) or []
+    for d in dfs:
+        p = d.get("path")
+        if p and os.path.isfile(p):
+            fmap[os.path.basename(p)] = p
+    return fmap
+
+
+def read_table(path):
+    """Return list of dict rows for CSV/TSV/JSON tables."""
+    low = path.lower()
+    if low.endswith(".json"):
+        obj = read_json(path, default=None)
+        if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            return obj
+        return None
+    delim = "\t" if low.endswith(".tsv") else ","
+    for enc in ("utf-8-sig", "gb18030"):
+        try:
+            with open(path, "r", encoding=enc, newline="") as f:
+                rows = list(csv.reader(f, delimiter=delim))
+            break
+        except (UnicodeDecodeError, UnicodeError):
+            continue
+    else:
+        return None
+    if not rows:
+        return None
+    header = rows[0]
+    out = []
+    for r in rows[1:]:
+        if len(r) < len(header):
+            r = r + [""] * (len(header) - len(r))
+        out.append(dict(zip(header, r)))
+    return out
+
+
+def num_eq(a, b):
+    try:
+        fa, fb = float(a), float(b)
+    except (TypeError, ValueError):
+        return False
+    return abs(fa - fb) <= 1e-9 * max(1.0, abs(fa), abs(fb))
+
+
+def check_chart_panel(pid, chart_data, texts, fmap, rep):
+    ctype = chart_data.get("chart_type")
+    if ctype not in ("bar", "line"):
+        rep.error("chart", "panel %s: invalid chart_type '%s'"
+                  % (pid, ctype))
+    if not chart_data.get("y_label"):
+        rep.warn("chart", "panel %s: y_label missing" % pid)
+    if not chart_data.get("unit"):
+        rep.warn("chart", "panel %s: unit missing; add it or record why "
+                 "the values are unitless" % pid)
+    series = chart_data.get("series") or []
+    cats = chart_data.get("categories") or []
+    if len(series) > 1:
+        for s in series:
+            if not (s.get("name") or "").strip():
+                rep.error("chart", "panel %s: anonymous series in "
+                          "multi-series chart" % pid)
+    for s in series:
+        name = s.get("name") or "?"
+        src = s.get("source") or {}
+        mode = src.get("mode")
+        vals = s.get("values") or []
+        if mode == "table":
+            sf = os.path.basename(src.get("source_file") or "")
+            path = fmap.get(sf)
+            if not path:
+                rep.error("chart", "panel %s series '%s': source table "
+                          "'%s' not found among inputs" % (pid, name, sf))
+                continue
+            rows = read_table(path)
+            if rows is None:
+                rep.error("chart", "panel %s series '%s': cannot parse "
+                          "table %s" % (pid, name, sf))
+                continue
+            ccol, vcol = src.get("category_column"), src.get("value_column")
+            if not ccol or not vcol:
+                rep.error("chart", "panel %s series '%s': table binding "
+                          "needs category_column and value_column"
+                          % (pid, name))
+                continue
+            by_cat = {}
+            for row in rows:
+                by_cat.setdefault(str(row.get(ccol, "")).strip(), row)
+            for ci, cat in enumerate(cats):
+                if ci >= len(vals):
+                    break
+                row = by_cat.get(str(cat).strip())
+                if row is None:
+                    rep.error("chart", "panel %s series '%s': category "
+                              "'%s' not found in %s column '%s'"
+                              % (pid, name, cat, sf, ccol))
+                    continue
+                cell = row.get(vcol)
+                if cell is None or not num_eq(cell, vals[ci]):
+                    rep.error("chart", "panel %s series '%s' category "
+                              "'%s': plotted value %s != source cell %s "
+                              "(%s[%s])" % (pid, name, cat, vals[ci],
+                                            cell, sf, vcol))
+        elif mode == "quote":
+            sf = os.path.basename(src.get("source_file") or "")
+            quote = norm_ws(src.get("quote") or "")
+            if sf not in texts:
+                rep.error("chart", "panel %s series '%s': source '%s' "
+                          "not among parsed materials" % (pid, name, sf))
+                continue
+            if quote not in texts.get(sf, ""):
+                rep.error("chart", "panel %s series '%s': quote not "
+                          "found verbatim in %s" % (pid, name, sf))
+                continue
+            for vs in (s.get("value_strings") or []):
+                if vs not in quote:
+                    rep.error("chart", "panel %s series '%s': value %s "
+                              "not present in its evidence quote"
+                              % (pid, name, vs))
+        else:
+            rep.error("chart", "panel %s series '%s': source binding "
+                      "missing or mode not table|quote; values must be "
+                      "traceable" % (pid, name))
+    # legend present in panel svg for multi-series charts
+    svg_path = chart_data.get("svg")
+    if svg_path and os.path.isfile(svg_path):
+        svg_text = read_text(svg_path, default="")
+        if len(series) > 1:
+            for s in series:
+                nm = s.get("name") or ""
+                if nm and ('id="legend:%s:%s"' % (pid, nm)) not in svg_text:
+                    rep.error("chart", "panel %s: legend entry for series "
+                              "'%s' missing in SVG" % (pid, nm))
+    else:
+        rep.error("chart", "panel %s: chart svg missing (%s)"
+                  % (pid, svg_path))
+
+
+def check_narrative(spec, texts, rep):
+    narr = spec.get("narrative") or {}
+    items = []
+    n_not_in_material = 0
+    for role in ROLES:
+        entry = narr.get(role)
+        if not entry:
+            rep.error("narrative", "narrative role '%s' missing; if the "
+                      "material does not support it, record "
+                      "{\"status\": \"not_in_material\", \"reason\": ...}"
+                      % role)
+            continue
+        if entry.get("status") == "not_in_material":
+            n_not_in_material += 1
+            if not (entry.get("reason") or "").strip():
+                rep.error("narrative", "role '%s' marked not_in_material "
+                          "without a reason" % role)
+            else:
+                rep.warn("narrative", "role '%s' marked not_in_material: "
+                         "%s (must also appear in uncertainties)"
+                         % (role, entry.get("reason")))
+            continue
+        if not (entry.get("statement") or "").strip():
+            rep.error("narrative", "role '%s' has empty statement" % role)
+            continue
+        items.append({"id": role, "evidence": entry.get("evidence"),
+                      "evidence_status": entry.get("evidence_status",
+                                                   "material")})
+    check_evidence(items, texts, rep, "narrative")
+    # every narrated role should be visible on the canvas as a panel
+    panel_roles = set((p.get("role") for p in spec.get("panels") or []))
+    for role in ROLES:
+        entry = narr.get(role) or {}
+        if entry.get("statement") and role not in panel_roles:
+            rep.warn("narrative", "role '%s' has a statement but no "
+                     "panel carries it on the canvas" % role)
+    return n_not_in_material
+
+
+def check_schema(spec, rep):
+    panels = spec.get("panels") or []
+    if not panels:
+        rep.error("schema", "ga_spec has no panels")
+    ids = []
+    for p in panels:
+        pid = p.get("id") or "?"
+        ids.append(pid)
+        if p.get("kind") not in PANEL_KINDS:
+            rep.error("schema", "panel %s: invalid kind '%s'"
+                      % (pid, p.get("kind")))
+        if p.get("role") not in ROLES:
+            rep.error("schema", "panel %s: invalid role '%s' (must be one "
+                      "of %s)" % (pid, p.get("role"), "/".join(ROLES)))
+    for dup in {i for i in ids if ids.count(i) > 1}:
+        rep.error("schema", "duplicate panel id '%s'" % dup)
+    if not (spec.get("title") or "").strip():
+        rep.warn("schema", "figure title empty")
+    return panels
+
+
+def check_master(svg_text, layout, spec, rep):
+    try:
+        root = ET.fromstring(svg_text)
+    except Exception as exc:
+        rep.error("master", "figure.svg does not parse: %s" % exc)
+        return []
+    texts = [t for t in root.iter(SVG_NS + "text")]
+    if not texts:
+        rep.error("master", "figure.svg has no <text> elements; not "
+                  "editable")
+    for p in spec.get("panels") or []:
+        if ('id="panel:%s"' % p.get("id")) not in svg_text:
+            rep.error("master", "panel group 'panel:%s' missing in "
+                      "figure.svg" % p.get("id"))
+    cv = (layout or {}).get("canvas") or {}
+    if cv:
+        try:
+            w = int(float(root.get("width", "-1")))
+            h = int(float(root.get("height", "-1")))
+        except ValueError:
+            w = h = -1
+        if (w, h) != (cv.get("width"), cv.get("height")):
+            rep.error("master", "canvas size %sx%s mismatch vs "
+                      "layout_ga.json (expected %sx%s)"
+                      % (w, h, cv.get("width"), cv.get("height")))
+    strings = []
+    for t in texts:
+        strings.append("".join(t.itertext()))
+    for s in strings:
+        if not s.strip():
+            rep.warn("master", "empty <text> element present")
+            break
+    return strings
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--spec", required=True)
+    ap.add_argument("--svg", required=True)
+    ap.add_argument("--layout", required=True)
+    ap.add_argument("--parsed", required=True)
+    ap.add_argument("--export-report", default=None)
+    ap.add_argument("--change-records", default=None)
+    ap.add_argument("--min-dpi", type=int, default=150)
+    ap.add_argument("--outdir", required=True)
+    args = ap.parse_args(argv)
+
+    rep = Report()
+    spec = read_json(args.spec, default=None)
+    layout = read_json(args.layout, default=None)
+    if spec is None or layout is None:
+        eprint("[check-ga] cannot read spec or layout")
+        return 2
+    svg_text = read_text(args.svg, default="")
+    if not svg_text:
+        eprint("[check-ga] cannot read svg")
+        return 2
+    texts, _corpus = load_corpus(args.parsed)
+    fmap = build_file_map(args.parsed)
+
+    panels = check_schema(spec, rep)
+    for w in layout.get("warnings") or []:
+        rep.warn("layout", str(w))
+    n_nim = check_narrative(spec, texts, rep)
+
+    # per-panel gates
+    n_entities = n_edges = n_values = 0
+    for p in panels:
+        pid, kind = p.get("id"), p.get("kind")
+        pinfo = None
+        for lp in layout.get("panels") or []:
+            if lp.get("id") == pid:
+                pinfo = lp
+                break
+        art = (pinfo or {}).get("artifacts") or {}
+        if kind in ("mechanism", "flow"):
+            cmd = [sys.executable,
+                   os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "check_figure.py"),
+                   "--spec", art.get("spec") or "",
+                   "--svg", os.path.join(art.get("dir") or "", "panel.svg"),
+                   "--layout", art.get("layout") or "",
+                   "--parsed", args.parsed,
+                   "--outdir", os.path.join(art.get("dir") or ".", "check")]
+            env = dict(os.environ, PYTHONIOENCODING="utf-8")
+            r = subprocess.run(cmd, capture_output=True, timeout=300,
+                               env=env)
+            sub = read_json(os.path.join(art.get("dir") or ".", "check",
+                                         "check_report.json"), default=None)
+            if sub is None:
+                rep.error("panel", "panel %s: check_figure produced no "
+                          "report (exit %d)" % (pid, r.returncode))
+            else:
+                for e in sub.get("errors") or []:
+                    rep.error("panel:%s" % pid, e.get("msg", str(e)))
+                for w in sub.get("warnings") or []:
+                    rep.warn("panel:%s" % pid, w.get("msg", str(w)))
+                st = sub.get("stats") or {}
+                n_entities += st.get("n_entities") or 0
+                n_edges += st.get("n_interactions") or 0
+        elif kind == "chart":
+            cd = read_json(art.get("chart_data") or "", default=None)
+            if cd is None:
+                rep.error("panel", "panel %s: chart_data.json unreadable"
+                          % pid)
+            else:
+                check_chart_panel(pid, cd, texts, fmap, rep)
+                n_values += sum(len(s.get("values") or [])
+                                for s in cd.get("series") or [])
+        elif kind == "text":
+            pspec = read_json(art.get("spec") or "", default=None) or {}
+            bullets = pspec.get("bullets") or []
+            if not bullets:
+                rep.error("panel", "text panel %s has no bullets" % pid)
+            items = []
+            for i, b in enumerate(bullets):
+                if not (b.get("text") or "").strip():
+                    rep.error("panel", "text panel %s bullet %d empty"
+                              % (pid, i))
+                items.append({"id": "%s:bullet:%d" % (pid, i),
+                              "evidence": b.get("evidence"),
+                              "evidence_status": b.get("evidence_status",
+                                                       "material")})
+            check_evidence(items, texts, rep, "text")
+
+    strings = check_master(svg_text, layout, spec, rep)
+
+    # optional scale bar: declared -> evidence verbatim + present on canvas
+    sb = spec.get("scale_bar")
+    if sb:
+        check_evidence([{"id": "scale_bar", "evidence": sb.get("evidence"),
+                         "evidence_status": sb.get("evidence_status",
+                                                   "material")}],
+                       texts, rep, "scale_bar")
+        if (sb.get("label") or "").strip() \
+                and 'id="scale-bar"' not in svg_text:
+            rep.error("master", "scale_bar declared but missing in "
+                      "figure.svg")
+
+    # glyph coverage (honest degradation without matplotlib)
+    status, detail = fonts.check_strings(strings, cjk=True)
+    if status == "missing":
+        unc = detail.get("uncovered") or {}
+        rep.error("fonts", "uncovered glyphs (tofu risk): %s; chain: %s"
+                  % ("".join(sorted(unc)[:20]),
+                     " > ".join(detail.get("chain") or [])))
+    elif status == "unverified":
+        rep.warn("fonts", str(detail))
+
+    # CJK declared-font enforcement: export renderers (cairosvg & co.)
+    # do NOT do per-glyph fallback the way matplotlib does, so CJK text
+    # in a Latin-only font_family exports as tofu even when some
+    # installed font could cover it. Require an explicitly declared
+    # family that actually covers the CJK codepoints in use.
+    cjk_chars = sorted({ch for s in strings for ch in s
+                        if (0x2E80 <= ord(ch) <= 0x9FFF)
+                        or (0x3000 <= ord(ch) <= 0x303F)
+                        or (0xFF00 <= ord(ch) <= 0xFFEF)})
+    if cjk_chars:
+        declared = ((layout.get("canvas") or {}).get("font_family")
+                    or "").lower()
+        if fonts.matplotlib_available():
+            info = fonts.resolve(cjk=True)
+            covering = []
+            for entry in info["chain"]:
+                path = entry.get("path")
+                if path and all(fonts.char_covered(path, ch)
+                                for ch in cjk_chars):
+                    covering.append(entry["family"].lower())
+            generic = {"sans-serif", "serif", "sans", "arial",
+                       "helvetica", "liberation sans", "dejavu sans"}
+            declared_fams = {f.strip().strip("'\"") for f in
+                             declared.split(",")} - generic
+            if not (declared_fams & set(covering)):
+                rep.error(
+                    "fonts", "CJK text present (%s) but declared "
+                    "font_family '%s' contains no family that covers it; "
+                    "export renderers do not fall back per glyph. "
+                    "Declare one of: %s"
+                    % ("".join(cjk_chars[:12]), declared or "(none)",
+                       ", ".join(covering[:6]) or "(none installed)"))
+        else:
+            rep.warn("fonts", "CJK text present (%s); cannot verify "
+                     "declared font coverage without matplotlib"
+                     % "".join(cjk_chars[:12]))
+
+    if args.export_report:
+        check_exports(args.export_report, rep, args.min_dpi)
+    if args.change_records:
+        check_edit_records(args.change_records, rep)
+
+    report = {
+        "status": "pass" if not rep.errors else "fail",
+        "errors": rep.errors, "warnings": rep.warnings,
+        "stats": {
+            "n_panels": len(panels),
+            "panel_kinds": sorted(set(p.get("kind") for p in panels)),
+            "panel_roles": sorted(set(p.get("role") for p in panels)),
+            "n_entities": n_entities,
+            "n_interactions": n_edges,
+            "n_chart_values": n_values,
+            "n_narrative_not_in_material": n_nim,
+        },
+    }
+    os.makedirs(args.outdir, exist_ok=True)
+    write_json(os.path.join(args.outdir, "check_ga.json"), report)
+    eprint("[check-ga] status=%s errors=%d warnings=%d"
+           % (report["status"], len(rep.errors), len(rep.warnings)))
+    for e in rep.errors:
+        eprint("[check-ga][error][%s] %s" % (e["check"], e["msg"]))
+    return 0 if not rep.errors else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

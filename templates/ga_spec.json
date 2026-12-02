@@ -1,0 +1,72 @@
+{
+ "_doc": "ga_spec skeleton. narrative: four elements with verbatim evidence; panels[]: array order = reading order; kinds: mechanism | flow | chart | text. Every entity/edge/value/bullet needs source-bound evidence. See docs/ga_spec.md.",
+ "title": "",
+ "mode": "generate",
+ "canvas": {"width": 1200, "height": 760,
+            "font_family": "Arial, Helvetica, sans-serif",
+            "language": "en"},
+ "layout": {"columns": 2},
+ "narrative": {
+  "problem": {"statement": "",
+              "evidence": {"source_file": "", "locator": "p0 / Section",
+                           "quote": "verbatim snippet from the source"}},
+  "method": {"statement": "",
+             "evidence": {"source_file": "", "locator": "",
+                          "quote": "verbatim snippet"}},
+  "result": {"statement": "",
+             "evidence": {"source_file": "", "locator": "",
+                          "quote": "verbatim snippet"}},
+  "conclusion": {"statement": "",
+                 "evidence": {"source_file": "", "locator": "",
+                              "quote": "verbatim snippet"}}
+ },
+ "panels": [
+  {"id": "p1-mechanism", "kind": "mechanism", "role": "method",
+   "title": "",
+   "spec": {
+    "compartments": [
+     {"id": "extracellular", "label": "Extracellular", "kind": "space"},
+     {"id": "plasma_membrane", "label": "Plasma membrane",
+      "kind": "membrane"},
+     {"id": "cytoplasm", "label": "Cytoplasm", "kind": "space"}],
+    "entities": [
+     {"id": "example-entity", "label": "EXAMPLE", "type": "protein",
+      "compartment": "cytoplasm",
+      "data": {"value": null, "metric": "log2FC"},
+      "evidence": {"source_file": "", "locator": "",
+                   "quote": "verbatim snippet"},
+      "evidence_status": "material"}],
+    "interactions": [
+     {"id": "example-edge", "source": "example-entity",
+      "target": "example-entity", "type": "activation", "label": "",
+      "strength": "strong", "feedback": false,
+      "evidence": {"source_file": "", "locator": "",
+                   "quote": "verbatim snippet"},
+      "evidence_status": "material"}],
+    "encoding": {
+     "node_fill": {"metric": "log2FC", "scale": "diverging",
+                   "colors": ["#2166AC", "#F7F7F7", "#B2182B"],
+                   "domain": [-2, 0, 2]},
+     "edge_width_by_strength": {"strong": 3.0, "moderate": 2.0,
+                                "weak": 1.2, "putative": 1.2},
+     "edge_dash_putative": "4,3"}}},
+  {"id": "p2-chart", "kind": "chart", "role": "result", "title": "",
+   "spec": {
+    "chart_type": "bar", "title": "",
+    "x_label": "", "y_label": "", "unit": "",
+    "categories": ["groupA", "groupB"],
+    "series": [
+     {"name": "series1", "values": [0.0, 0.0],
+      "source": {"mode": "table", "source_file": "data.csv",
+                 "category_column": "group",
+                 "value_column": "value"}}],
+    "value_labels": true}},
+  {"id": "p3-takeaway", "kind": "text", "role": "conclusion",
+   "title": "",
+   "spec": {"bullets": [
+    {"text": "",
+     "evidence": {"source_file": "", "locator": "",
+                  "quote": "verbatim snippet"}}]}}
+ ],
+ "notes": ""
+}
