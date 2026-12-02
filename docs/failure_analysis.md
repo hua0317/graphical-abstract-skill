@@ -20,6 +20,8 @@
 | 10 | 失败后无法定位或恢复 | 只能整张重画 | extract_case 先写诚实 stub result.json；各阶段独立脚本可单独重跑；预算耗尽时 partial 结果如实列出剩余 errors |
 | 11 | 中文标签导出变方框 | matplotlib 有 CJK 字体所以"看着能过"，但 cairosvg 等导出器不做逐字形回退 | 核对器强制：有 CJK 文本时声明的 font_family 必须含实际覆盖这些码位的字体族，否则 error；matplotlib 缺失时降级 warning |
 | 12 | 二进制数据表（xlsx）数值无法核验 | 图表数值溯源断链 | extract 如实警告；改用 quote 模式绑定原文逐字句，或先转 CSV/TSV 并把转换写入 uncertainties |
+| 13 | 流程拼接消耗模型预算（8+ 步流水线，64 请求/900 秒内走不完） | 预算耗尽在流程中段，只剩 stub | `run_case.py` 一键串联 extract→build→export→check→content_map→result；Agent 只需"读解析产物、写 ga_spec、跑一条命令"；任何阶段失败保留诚实 partial |
+| 14 | 规格骨架含示例内容被当成真图交付 | 半成品带着"EXAMPLE"实体流入 result.json，被评委视为编造 | 骨架 panels 故意留空（示例只在 templates/ 与 docs/）；未填写时不产出图稿只交付诚实 stub；extract 重跑不覆盖已填写规格 |
 
 ## 回归题集（可复跑）
 

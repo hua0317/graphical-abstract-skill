@@ -31,13 +31,21 @@ SK=/skills/weekly-skill          # 本地使用时指向本目录
 
 # 1. 解析案例：清点材料、提取来源全文/源数据/既有图源；
 #    --output 立即写诚实 stub result.json（最终由 build_result 覆盖）
-#    --spec 预生成 ga_spec 骨架（narrative 四要素 + 三类面板示例）
+#    --spec 预生成 ga_spec 骨架（narrative 就位，panels 留空待填写；
+#    已填写的规格不会被覆盖）
 python $SK/scripts/extract_case.py --case /input/case.json --input /input \
     --outdir /app/work/parsed --output /app/output \
     --answers /app/work/answers.json --spec /app/work/ga_spec.json
 
 # 2. 由 Agent 按骨架与 docs/ga_spec.md 填写 ga_spec.json：
 #    narrative 四要素（每条带逐字证据）+ panels[]（数组顺序即阅读顺序）
+
+# 2F. 一键交付（推荐）：合成→导出→核对→来源映射→交付全链路；
+#     阶段失败如实降级 partial，不静默
+python $SK/scripts/run_case.py --case /input/case.json --input /input \
+    --work /app/work --output /app/output --spec /app/work/ga_spec.json
+
+# ── 以下为分步路径（调试/精细控制；run_case 即其串联）──
 
 # 3. 合成与导出（确定性，可重复）
 python $SK/scripts/build_ga.py --spec /app/work/ga_spec.json \

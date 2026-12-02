@@ -40,6 +40,11 @@ python $SK/scripts/extract_case.py --case /input/case.json --input /input \
 #   p2 chart（bar：Control 100 / DrugA 42，绑定 expr.csv 的
 #      group/viability 列，unit "%"）
 #   p3 text（结论要点一条，逐字证据）
+# 一键交付（推荐；等价于下方分步命令的串联）：
+python $SK/scripts/run_case.py --case /input/case.json --input /input \
+    --work /app/work --output /app/output --spec /app/work/ga_spec.json
+
+# 分步路径（调试时单独重跑某一步）：
 python $SK/scripts/build_ga.py --spec /app/work/ga_spec.json \
     --outdir /app/work/figure
 python $SK/scripts/export_figure.py --svg /app/work/figure/figure.svg \

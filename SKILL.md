@@ -9,10 +9,12 @@ description: >-
   图例/语义/区室全量核对、图表数值对原始数据表的逐项重算复核、文本要点证据、主图结构/
   字体逐字形覆盖、导出像素检查。也支持对既有 SVG 做保源编辑并留修改记录。适用于"画图形
   摘要""把这篇论文做成单页图文摘要""按数据出结果图""编辑这张图并保留其余部分"等指令。
-  Use for single-page graphical abstract generation/editing with a four-element
-  (problem-method-result-conclusion) narrative, source-bound mechanism/chart/text
-  panels, deterministic composition, editable layered SVG plus PNG/PDF export,
-  and an independent hard verification gate.
+  调用最短路径：extract_case.py 解析案例 → 填写 ga_spec.json → run_case.py 一键完成
+  合成/导出/核对/交付。Use for single-page graphical abstract generation/editing with a
+  four-element (problem-method-result-conclusion) narrative, source-bound mechanism/chart/text
+  panels, deterministic composition, editable layered SVG plus PNG/PDF export, and an
+  independent hard verification gate. Pipeline: extract_case.py, author ga_spec.json,
+  then run_case.py for the full render-export-check-deliver chain.
 ---
 
 # 图形摘要（绘图与核对分离）
@@ -68,7 +70,8 @@ python $SK/scripts/extract_case.py --case /input/case.json --input /input \
 ```
 
 `--output` 立即写诚实 stub `result.json`；`--answers` 预生成答案骨架；`--spec` 预生成
-ga_spec 骨架（narrative 四要素 + 三类面板示例，结构就位，你只填内容）。
+ga_spec 骨架（narrative 四要素就位、panels 故意留空——面板必须由你按材料撰写，
+已填写的规格不会被覆盖重写）。
 
 先读 `/app/work/parsed/summary.json`：确认材料清单、各材料角色（来源文档/源数据/既有
 图源）、建议模式（generate/edit）、PDF 后端与全部警告。产物：
@@ -108,7 +111,22 @@ ga_spec 骨架（narrative 四要素 + 三类面板示例，结构就位，你�
 材料不足以支撑某实体、边、数值或要点时：删除它，或标注 `"evidence_status": "inferred"`
 并记入 `uncertainties`。**不得**新增材料之外的实体、关系、数值或论断。
 
-### 3. 合成与导出（一条命令，可重复）
+### 2F. 一键交付（推荐标准路径）
+
+写好 `ga_spec.json` 后，用一条命令跑完"合成→导出→核对→来源映射→交付"全链路
+（预算友好： Agent 的模型调用应花在第 2 步的科学判断上，而不是流程拼接上）：
+
+```bash
+python $SK/scripts/run_case.py --case /input/case.json --input /input \
+    --work /app/work --output /app/output --spec /app/work/ga_spec.json
+```
+
+行为约定：**任何阶段失败都不静默**——诚实 partial `result.json` 始终存在（extract
+阶段已写 stub）；核对未通过时产物保留、状态降级 partial 并把门禁 errors 写入
+`exceptions`/`uncertainties`；规格未填（panels 为空）时不产出图稿，避免交付含
+示例占位内容的半成品。第 3–5 节是同一链路的分步说明，用于调试与精细控制。
+
+### 3. 合成与导出（分步路径；run_case 即这些步骤的串联）
 
 ```bash
 python $SK/scripts/build_ga.py --spec /app/work/ga_spec.json \
@@ -270,7 +288,9 @@ figure_edited.svg，change_records.json 为编辑记录。）最后按 `template
 ## 文件清单
 
 - `scripts/extract_case.py`：案例清点 + 来源全文/源数据/既有图源提取 + stub
-  result.json + ga_spec 骨架。
+  result.json + ga_spec 骨架（已填写的规格/答案文件不会被覆盖）。
+- `scripts/run_case.py`：一键管线驱动（extract→build→export→check→content_map→
+  result），阶段失败如实降级 partial，推荐标准调用方式。
 - `scripts/build_ga.py`：ga_spec → 逐面板渲染 → 单页合成（角色色签 + 阅读顺序连接符 +
   id 命名空间）。
 - `scripts/build_figure.py`：机制/流程面板渲染器（区室约束布局、语义箭头、自动图例、

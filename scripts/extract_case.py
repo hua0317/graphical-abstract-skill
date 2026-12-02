@@ -40,6 +40,19 @@ DATA_EXT = (".csv", ".tsv")
 EDIT_EXT = (".svg", ".drawio", ".xml")
 
 
+def _filled_json(path, key):
+    """True when path holds a JSON object whose `key` is non-empty —
+    i.e. the Agent already authored content that must not be
+    overwritten by a skeleton."""
+    if not path or not os.path.isfile(path):
+        return False
+    doc = read_json(path)
+    if not isinstance(doc, dict):
+        return False
+    val = doc.get(key)
+    return bool(val)
+
+
 def find_files(root):
     out = []
     for base, _dirs, files in os.walk(root):
@@ -226,10 +239,11 @@ GA_SPEC_SKELETON = {
     "_doc": "Graphical abstract spec. Two parts: (1) narrative - the "
             "problem/method/result/conclusion story, each with a verbatim "
             "evidence quote; (2) panels[] - the canvas content in reading "
-            "order. Panel kinds: mechanism | flow | chart | text. Every "
+            "order (EMPTY HERE: author real panels from the materials; "
+            "panel kinds mechanism | flow | chart | text, full vocabulary "
+            "in templates/ga_spec.json and docs/ga_spec.md). Every "
             "entity, edge, plotted value and bullet needs evidence from "
-            "the case materials (checker does verbatim/numeric hits). "
-            "See docs/ga_spec.md for the full vocabulary.",
+            "the case materials (checker does verbatim/numeric hits).",
     "title": "",
     "mode": "generate",
     "canvas": {"width": 1200, "height": 760,
@@ -242,56 +256,11 @@ GA_SPEC_SKELETON = {
         "result": {"statement": "", "evidence": dict(_EVID)},
         "conclusion": {"statement": "", "evidence": dict(_EVID)},
     },
-    "panels": [
-        {"id": "p1-mechanism", "kind": "mechanism", "role": "method",
-         "title": "",
-         "spec": {
-             "compartments": [
-                 {"id": "extracellular", "label": "Extracellular",
-                  "kind": "space"},
-                 {"id": "plasma_membrane", "label": "Plasma membrane",
-                  "kind": "membrane"},
-                 {"id": "cytoplasm", "label": "Cytoplasm",
-                  "kind": "space"}],
-             "entities": [
-                 {"id": "example-entity", "label": "EXAMPLE",
-                  "type": "protein", "compartment": "cytoplasm",
-                  "data": {"value": None, "metric": "log2FC"},
-                  "evidence": dict(_EVID),
-                  "evidence_status": "material"}],
-             "interactions": [
-                 {"id": "example-edge", "source": "example-entity",
-                  "target": "example-entity", "type": "activation",
-                  "label": "", "strength": "strong", "feedback": False,
-                  "evidence": dict(_EVID),
-                  "evidence_status": "material"}],
-             "encoding": {
-                 "node_fill": {"metric": "log2FC", "scale": "diverging",
-                               "colors": ["#2166AC", "#F7F7F7", "#B2182B"],
-                               "domain": [-2, 0, 2]},
-                 "edge_width_by_strength": {"strong": 3.0,
-                                            "moderate": 2.0,
-                                            "weak": 1.2,
-                                            "putative": 1.2},
-                 "edge_dash_putative": "4,3"}}},
-        {"id": "p2-chart", "kind": "chart", "role": "result",
-         "title": "",
-         "spec": {
-             "chart_type": "bar",
-             "title": "",
-             "x_label": "", "y_label": "", "unit": "",
-             "categories": ["groupA", "groupB"],
-             "series": [
-                 {"name": "series1", "values": [0.0, 0.0],
-                  "source": {"mode": "table",
-                             "source_file": "data.csv",
-                             "category_column": "group",
-                             "value_column": "value"}}],
-             "value_labels": True}},
-        {"id": "p3-takeaway", "kind": "text", "role": "conclusion",
-         "title": "",
-         "spec": {"bullets": [{"text": "", "evidence": dict(_EVID)}]}},
-    ],
+    # Deliberately EMPTY: the agent must author real panels from the
+    # case materials (see templates/ga_spec.json for the vocabulary).
+    # An unfilled skeleton therefore yields no figure at all instead of
+    # a partial deliverable containing fabricated example content.
+    "panels": [],
     "notes": ""
 }
 
@@ -420,9 +389,12 @@ def main(argv):
     write_json(os.path.join(args.outdir, "datafiles.json"), datafiles)
     write_json(os.path.join(args.outdir, "sources.json"), {
         "editable_sources": editables, "bitmap_figures": bitmaps})
-    if args.answers:
+    if args.answers and not _filled_json(args.answers, "result"):
         write_json(args.answers, ANSWERS_SKELETON)
-    if args.spec:
+    if args.spec and not _filled_json(args.spec, "panels"):
+        # only seed the skeleton when no filled spec is present, so
+        # re-running extraction (e.g. via run_case.py) never clobbers
+        # the Agent's authored spec
         skel = dict(GA_SPEC_SKELETON)
         skel["mode"] = mode
         write_json(args.spec, skel)
