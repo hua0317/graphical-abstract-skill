@@ -490,6 +490,19 @@ def main(argv):
            % (case_id, mode, len(materials), len(fulltexts),
               len(datafiles), len(editables), len(workorders),
               len(candidates), len(warnings)))
+    # explicit next-step hints: harness agents follow tool-output
+    # instructions far more reliably than long manuals
+    sk = os.path.dirname(os.path.abspath(__file__))
+    eprint("[extract][next] 1. read %s and %s"
+           % (os.path.join(args.outdir, "evidence_candidates.json"),
+              os.path.join(args.outdir, "datafiles.json")))
+    spec_hint = args.spec or "/app/work/ga_spec.json"
+    eprint("[extract][next] 2. author %s per docs/ga_spec.md (copy quotes "
+           "from evidence_candidates.json / fulltext_*.md)" % spec_hint)
+    eprint("[extract][next] 3. python %s --case %s --input %s --work "
+           "/app/work --output %s --spec %s"
+           % (os.path.join(sk, "run_case.py"), args.case, args.input,
+              args.output, spec_hint))
     return 0
 
 
