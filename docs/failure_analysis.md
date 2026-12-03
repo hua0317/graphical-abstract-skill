@@ -31,6 +31,8 @@
 | 21 | 引文凭 PDF 视觉转写，与提取文本存在连字/破折号/特殊空格差异 | 逐字证据匹配失败 → 门禁 error → partial | 核对器对语料与引文做排印归一（连字/各类破折号/弯引号/NBSP/软连字符/µ）；提取页码标记在匹配前剥离（引文可跨页）；extract 生成 evidence_candidates.json 供直接复制；文档明确"引文必须从提取文本复制" |
 | 22 | 主图 PNG/PDF 导出回退只找 SVG 同目录 layout.json（面板级），主图旁无此文件 | 评测沙箱无 cairosvg/rsvg/inkscape/chromium 时导出必失败 → 交付无预览 → partial | export 探测链新增 matplotlib-master-fallback：从 layout_ga.json（cells 携带 kind/role/title/pw/ph/dir 与各面板 layout.json/chart_data.json/spec.json）重绘主图，数值直接取源绑定值；桩掉全部渲染器实测 PNG/PDF 均真实非空白（3360×1880 nonwhite 6.8%）|
 | 23 | 等栅格版面：核心结果与次要面板同大小，画布文字超预算、缩略图字号过小 | 评审按"缩略图 3 秒/全图 30 秒"判层级与可读性 → 实际效果分低 | layout.weights 支持主角面板约 2 倍份额（按行归一、确定性）；check_ga design 门禁量化三项（单元格分配比 ≥1.5、词预算 ≤60、最小有效字号 ≥ 画布宽 0.5%）→ design_report.json，warning 入 result.uncertainties 供复核，不拦交付 |
+| 24 | Agent 抄引文仍出错字/漏字（即使给了提取文本） | 逐字匹配失败 → partial；重写引文也浪费预算 | evidence_candidates.json 给候选句编号 C1..；spec 任何 evidence 处可写 `{"ref": "C3"}`，管线自动展开为逐字 `{source_file, locator, quote}`，引用即为命中；未解析 id 按 evidence 缺失报错（不静默放行） |
+| 25 | workorder 显式要求（导出格式/画布/比例尺/必需面板）未逐项核对，交付缺项 | 结果完整性、契约符合度失分 | check_ga 新增 workorder 覆盖门禁（workorder_coverage.json）：导出格式、画布尺寸、比例尺、必需面板角色逐项核对；未识别结构如实记注，不猜测不误报 |
 
 ## 回归题集（可复跑）
 
