@@ -138,6 +138,15 @@ SVG/drawio 图源），自动清点于 `parsed/materials.json`。
   写入 `uncertainties` / `human_confirm`；任何阶段失败都保留诚实的 partial
   `result.json`。
 
+## 提交前自检
+
+平台服务端预检会**拒绝**含不支持文件类型的提交包（实测：.log/.jsonl/
+.pdf 等均被拒，CLI dry-run 查不出来）。提交前必跑：
+
+```bash
+python $SK/scripts/precheck.py     # 白名单/大小/符号链接/frontmatter/GitHub 链接
+```
+
 ## 失败分析与回归题集
 
 `docs/failure_analysis.md` 记录基础 Agent 在本题上的高频失败模式、对策与

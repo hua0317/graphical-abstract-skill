@@ -341,6 +341,8 @@ figure_edited.svg，change_records.json 为编辑记录。）最后按 `template
   顶层与 result 对象）。
 - `scripts/fonts.py`、`scripts/pixels.py`、`scripts/common.py`：字体链与逐字形覆盖、
   PNG 像素检查、读写工具。
+- `scripts/precheck.py`：提交包自检（文件类型白名单/大小上限/符号链接/
+  frontmatter/GitHub 链接）——平台预检拒收不支持类型，提交前必跑。
 - `scripts/selfcheck.py`、`scripts/selfcheck_ga.py`：机制回归题集（15 用例）与图形
   摘要端到端回归（6 用例）。
 - `templates/ga_spec.json`、`templates/edits.json`、`templates/checklist.md`：规格骨架、
