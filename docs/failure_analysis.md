@@ -32,7 +32,8 @@
 | 22 | 主图 PNG/PDF 导出回退只找 SVG 同目录 layout.json（面板级），主图旁无此文件 | 评测沙箱无 cairosvg/rsvg/inkscape/chromium 时导出必失败 → 交付无预览 → partial | export 探测链新增 matplotlib-master-fallback：从 layout_ga.json（cells 携带 kind/role/title/pw/ph/dir 与各面板 layout.json/chart_data.json/spec.json）重绘主图，数值直接取源绑定值；桩掉全部渲染器实测 PNG/PDF 均真实非空白（3360×1880 nonwhite 6.8%）|
 | 23 | 等栅格版面：核心结果与次要面板同大小，画布文字超预算、缩略图字号过小 | 评审按"缩略图 3 秒/全图 30 秒"判层级与可读性 → 实际效果分低 | layout.weights 支持主角面板约 2 倍份额（按行归一、确定性）；check_ga design 门禁量化三项（单元格分配比 ≥1.5、词预算 ≤60、最小有效字号 ≥ 画布宽 0.5%）→ design_report.json，warning 入 result.uncertainties 供复核，不拦交付 |
 | 24 | Agent 抄引文仍出错字/漏字（即使给了提取文本） | 逐字匹配失败 → partial；重写引文也浪费预算 | evidence_candidates.json 给候选句编号 C1..；spec 任何 evidence 处可写 `{"ref": "C3"}`，管线自动展开为逐字 `{source_file, locator, quote}`，引用即为命中；未解析 id 按 evidence 缺失报错（不静默放行） |
-| 25 | workorder 显式要求（导出格式/画布/比例尺/必需面板）未逐项核对，交付缺项 | 结果完整性、契约符合度失分 | check_ga 新增 workorder 覆盖门禁（workorder_coverage.json）：导出格式、画布尺寸、比例尺、必需面板角色逐项核对；未识别结构如实记注，不猜测不误报 |
+| 25 | workorder 显式要求（导出格式/画布/比例尺/必需面板）未逐项核对，交付缺项 | 结果完整性、契约符合度失分 | check_ga 新增 workorder 覆盖比对（workorder_coverage.json）：导出格式（仅识别已知扩展名）、画布尺寸（仅 canvas/page/size/export 语境下的 width/height/dpi）、比例尺、面板角色逐项比对；真实 schema 未完全公开，比对结果一律记 warning 汇入 uncertainties，不拦交付，避免误报把 success 打回 partial |
+| 26 | 新增硬性门禁误报（如把未公开 schema 的工单键按字面强制）把本可 success 的案例打回 partial | 全案例降档、总分大幅回落（实证：67.0→45.7） | 原则：**任何新增 error 级核对必须先在真实形态材料上验证不误伤**；存疑一律 warning + uncertainties 留痕。本行即第 25 项门禁初版按 error 实现的教训，已降级并加语境约束 |
 
 ## 回归题集（可复跑）
 
