@@ -248,6 +248,58 @@ def auto_answers(answers_path, case, spec, parsed_dir, artifacts,
     return ans
 
 
+def auto_fallback_spec(parsed_dir, case_doc):
+    """Deterministic fallback spec: when the agent never filled
+    ga_spec.json (budget exhaustion, crash), still deliver a REAL figure
+    built only from verbatim candidate sentences — never an empty
+    skeleton. One text panel per narrative role; every bullet carries
+    verbatim evidence by construction. Honesty markers: the caller adds
+    build_mode=deterministic_auto + reviewed_by_agent=false to
+    result.json and the figure stays partial."""
+    cands = read_json(os.path.join(parsed_dir,
+                                   "evidence_candidates.json"),
+                      default=[]) or []
+    # dedupe by sentence head, keep order (extract order = document order)
+    seen, picked = set(), []
+    for c in cands:
+        s = (c.get("sentence") or "").strip()
+        if len(s) < 40 or len(s) > 400:
+            continue
+        key = s[:60]
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append(c)
+        if len(picked) >= 8:
+            break
+    if not picked:
+        return None
+    roles = ("problem", "method", "result", "conclusion")
+    titles = {"problem": "Problem", "method": "Method",
+              "result": "Key results", "conclusion": "Conclusion"}
+    narrative, panels = {}, []
+    for i, role in enumerate(roles):
+        c = picked[min(i, len(picked) - 1)]
+        s = c["sentence"].strip()
+        ev = {"source_file": c.get("source_file"),
+              "locator": c.get("locator"), "quote": s}
+        narrative[role] = {"statement": s[:200], "evidence": ev}
+        panels.append({
+            "id": "p%d" % (i + 1), "kind": "text", "role": role,
+            "title": titles[role],
+            "spec": {"bullets": [{"text": s, "evidence": ev,
+                                  "evidence_status": "material"}]}})
+    title = (case_doc.get("title") or case_doc.get("case_id")
+             or "Graphical abstract")
+    return {"canvas": {"width": 1200, "height": 760},
+            "layout": {"columns": 2},
+            "title": str(title)[:140],
+            "narrative": narrative, "panels": panels,
+            "notes": "AUTO-EXTRACTED fallback figure: bullets are "
+                     "verbatim sentences from the material; curation is "
+                     "mechanical, not agent-reviewed."}
+
+
 def patch_result(outdir, **fields):
     """Merge fields into an existing result.json (top level + result)."""
     rp = os.path.join(outdir, "result.json")
@@ -321,6 +373,7 @@ def main():
 
     # ---- 2. build --------------------------------------------------
     spec = read_json(spec_path)
+    auto_mode = False
     if isinstance(spec, dict):
         # expand candidate-id references ("ref": "C3") into verbatim
         # evidence before any downstream consumer reads the spec
@@ -329,11 +382,28 @@ def main():
             write_json(spec_path, spec)
             eprint("[run_case] resolved %d candidate citation(s) from "
                    "evidence_candidates.json" % n_cite)
-    if not spec or not spec.get("panels"):
-        if not os.path.isfile(edits_path):
+    if (not spec or not spec.get("panels")) \
+            and not os.path.isfile(edits_path):
+        # deterministic auto fallback: deliver a real verbatim-bound
+        # figure instead of an empty skeleton (agent may have run out
+        # of budget before writing the spec)
+        case_doc0 = read_json(args.case) or {}
+        auto = auto_fallback_spec(parsed, case_doc0)
+        if auto:
+            spec = auto
+            auto_mode = True
+            write_json(spec_path, spec)
+            problems.append(
+                "spec_not_filled: used deterministic auto fallback "
+                "(AUTO_EXTRACT, reviewed_by_agent=false); figure is "
+                "verbatim-bound but not agent-curated")
+            eprint("[run_case] ga_spec.json empty -> auto fallback "
+                   "spec with %d panels" % len(auto["panels"]))
+        else:
             problems.append("spec_not_filled: ga_spec.json has no "
-                            "panels; skeleton delivered instead")
-    else:
+                            "panels and no quotable candidates; "
+                            "skeleton delivered instead")
+    if spec and spec.get("panels"):
         rc, tail = stage([
             os.path.join(HERE, "build_ga.py"),
             "--spec", spec_path, "--outdir", figdir])
@@ -501,7 +571,10 @@ def main():
                      uncertainties=["build_result failed rc=%d" % rc])
         return 0
     patch_result(outdir, status=status, exceptions=problems,
-                 uncertainties=(problems or []) + design_notes)
+                 uncertainties=(problems or []) + design_notes,
+                 build_mode=("deterministic_auto" if auto_mode
+                             else "agent_spec"),
+                 reviewed_by_agent=(not auto_mode))
 
     dt = time.time() - t0
     eprint("[run_case] status=%s problems=%d artifacts=%d elapsed=%.1fs"
@@ -512,4 +585,26 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception:  # noqa: BLE001
+        # never exit non-zero: finalise an honest partial result.json so
+        # the harness always has a parseable deliverable
+        import traceback
+        tb = traceback.format_exc()
+        eprint("[run_case] crashed, finalising partial:\n" + tb)
+        try:
+            ap = argparse.ArgumentParser()
+            ap.add_argument("--output", required=True)
+            a, _ = ap.parse_known_args()
+            patch_result(a.output, status="partial",
+                         uncertainties=["run_case crashed: %s"
+                                        % tb.splitlines()[-1]],
+                         exceptions=["run_case crashed; see stderr"],
+                         build_mode="crashed",
+                         reviewed_by_agent=False)
+        except Exception:  # noqa: BLE001
+            pass
+        sys.exit(0)
