@@ -34,6 +34,7 @@
 | 24 | Agent 抄引文仍出错字/漏字（即使给了提取文本） | 逐字匹配失败 → partial；重写引文也浪费预算 | evidence_candidates.json 给候选句编号 C1..；spec 任何 evidence 处可写 `{"ref": "C3"}`，管线自动展开为逐字 `{source_file, locator, quote}`，引用即为命中；未解析 id 按 evidence 缺失报错（不静默放行） |
 | 25 | workorder 显式要求（导出格式/画布/比例尺/必需面板）未逐项核对，交付缺项 | 结果完整性、契约符合度失分 | check_ga 新增 workorder 覆盖比对（workorder_coverage.json）：导出格式（仅识别已知扩展名）、画布尺寸（仅 canvas/page/size/export 语境下的 width/height/dpi）、比例尺、面板角色逐项比对；真实 schema 未完全公开，比对结果一律记 warning 汇入 uncertainties，不拦交付，避免误报把 success 打回 partial |
 | 26 | 新增硬性门禁误报（如把未公开 schema 的工单键按字面强制）把本可 success 的案例打回 partial | 全案例降档、总分大幅回落（实证：67.0→45.7） | 原则：**任何新增 error 级核对必须先在真实形态材料上验证不误伤**；存疑一律 warning + uncertainties 留痕。本行即第 25 项门禁初版按 error 实现的教训，已降级并加语境约束 |
+| 27 | Agent 预算耗尽/崩溃时 ga_spec.json 未填，只交付空骨架没有图 | 任务完成度 15 分基本归零 | run_case 确定性自动兜底：用 evidence_candidates 逐字候选句自动拼 4 角色文本面板图并照常过门禁，result.json 标 build_mode=deterministic_auto、reviewed_by_agent=false、status=partial；进程永远退出码 0（顶层异常也落 partial） |
 
 ## 回归题集（可复跑）
 
