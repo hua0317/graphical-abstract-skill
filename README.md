@@ -99,7 +99,9 @@ python $SK/scripts/build_result.py --case /input/case.json \
 
 输入：`case.json`（含 `case_id`、`output_contract`）、`task.md`（图型、导出
 格式、图面约束）、材料文件（来源 PDF/文本、CSV/TSV/JSON 源数据、既有
-SVG/drawio 图源），自动清点于 `parsed/materials.json`。
+SVG/drawio 图源），自动清点于 `parsed/materials.json`（含 SHA256 指纹）；
+`parsed/evidence_candidates.json` 提供关系/数值候选句（页码定位），证据
+引文从此复制可保证逐字命中（核对器另做排印归一与跨页匹配）。
 
 输出（`/app/output/`）：
 

@@ -177,6 +177,53 @@ def guess_roles(paths, case):
     return materials, warnings
 
 
+REL_RE = re.compile(
+    r"activat|inhibit|bind|phosphorylat|secrete|express|recruit|block"
+    r"|suppress|induc|reduc|increas|decreas|restor|promot|prevent"
+    r"|transport|interact|signal|enhanc|abolish|knock|overexpress",
+    re.I)
+NUM_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:%|fold|mm3|nM|µM|μM|mM|mg|ml|h|hours?|days?"
+    r"|mice|weeks?|months?)\b|p\s*[<=>]\s*0?\.\d+", re.I)
+PAGE_RE = re.compile(r"<!--\s*p(\d+)\s*-->")
+
+
+def build_evidence_candidates(materials, per_doc=60):
+    """Scan extracted fulltexts for relation/numeric sentences.
+
+    Output rows: {source_file, locator, sentence} — sentences are cut
+    from the EXACT text the checker searches, so copying them as
+    evidence quotes hits verbatim by construction."""
+    out = []
+    for m in materials:
+        src = m.get("extracted_to")
+        base = os.path.basename(m.get("path") or "")
+        if not src or not os.path.isfile(src):
+            if m.get("role") == "case_embedded_text":
+                src = m.get("path")
+            else:
+                continue
+        raw = read_text(src, default="")
+        page = "p1"
+        count = 0
+        # split into sentences on . ! ? 。 followed by space/newline
+        for chunk in re.split(r"(?<=[.!?。])\s+", raw):
+            pm = PAGE_RE.search(chunk)
+            if pm:
+                page = "p" + pm.group(1)
+                chunk = PAGE_RE.sub(" ", chunk)
+            sent = " ".join(chunk.split()).strip()
+            if len(sent) < 25 or len(sent) > 400:
+                continue
+            if REL_RE.search(sent) or NUM_RE.search(sent):
+                out.append({"source_file": base or os.path.basename(src),
+                            "locator": page, "sentence": sent})
+                count += 1
+                if count >= per_doc:
+                    break
+    return out
+
+
 def dump_case_fields(case, outdir):
     """Long strings embedded in case.json may BE the study description.
     Persist them so the agent reads real content instead of guessing."""
@@ -383,6 +430,12 @@ def main(argv):
             bitmaps.append(p)
 
     task_md = read_text(os.path.join(args.input, "task.md"), default="")
+
+    # evidence candidates: relation/numeric sentences with page locators,
+    # so the agent can copy guaranteed-hitting quotes instead of
+    # transcribing from the PDF (typography drift breaks verbatim match)
+    candidates = build_evidence_candidates(materials)
+
     mode = "edit" if editables else "generate"
     if re.search(r"编辑|修改|改图|edit|modify|revise", task_md, re.I):
         if editables:
@@ -405,6 +458,8 @@ def main(argv):
     write_json(os.path.join(args.outdir, "datafiles.json"), datafiles)
     write_json(os.path.join(args.outdir, "sources.json"), {
         "editable_sources": editables, "bitmap_figures": bitmaps})
+    write_json(os.path.join(args.outdir, "evidence_candidates.json"),
+               candidates)
     if args.answers and not _filled_json(args.answers, "result"):
         write_json(args.answers, ANSWERS_SKELETON)
     if args.spec and not _filled_json(args.spec, "panels"):
@@ -425,15 +480,16 @@ def main(argv):
         "n_editable_sources": len(editables),
         "n_bitmap_figures": len(bitmaps),
         "n_workorders": len(workorders), "workorders": workorders,
+        "n_evidence_candidates": len(candidates),
         "task_md_chars": len(task_md),
         "warnings": warnings,
     }
     write_json(os.path.join(args.outdir, "summary.json"), summary)
     eprint("[extract] case=%s mode=%s materials=%d fulltexts=%d data=%d "
-           "editable=%d workorders=%d warnings=%d"
+           "editable=%d workorders=%d candidates=%d warnings=%d"
            % (case_id, mode, len(materials), len(fulltexts),
               len(datafiles), len(editables), len(workorders),
-              len(warnings)))
+              len(candidates), len(warnings)))
     return 0
 
 

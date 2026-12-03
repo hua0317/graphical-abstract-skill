@@ -95,8 +95,10 @@ ga_spec 骨架（narrative 四要素就位、panels 故意留空——面板必�
 先读 `/app/work/parsed/summary.json`：确认材料清单、各材料角色（来源文档/源数据/既有
 图源）、建议模式（generate/edit）、PDF 后端与全部警告。产物：
 
-- `materials.json`：全部输入文件及角色猜测；逐个确认。
+- `materials.json`：全部输入文件及角色猜测（含 SHA256 版本指纹）；逐个确认。
 - `fulltext_*.md`：每份来源文档全文，含 `<!-- pN -->` 页码标记，证据定位以此为准。
+- `evidence_candidates.json`：从全文中机械筛出的关系/数值候选句（含页码定位），
+  **证据引文优先从这里复制**——它们与核对器搜索的文本逐字节同源，保证逐字命中。
 - `datafiles.json`：源数据文件（CSV/TSV/JSON）的列名与前几行，图表数据绑定据此设计。
 - `sources.json`：检测到的既有可编辑图源（SVG/drawio/XML）；存在时进入编辑模式。
 
@@ -108,6 +110,9 @@ ga_spec 骨架（narrative 四要素就位、panels 故意留空——面板必�
 
 - `narrative`：四要素各一条 `statement`（图面/图注用的一句话）+ `evidence`
   （`{source_file, locator, quote}`，quote 为材料逐字片段，核对脚本逐字命中检查）。
+  **quote 必须从 `fulltext_*.md` 或 `evidence_candidates.json` 中复制**，不要凭阅读
+  PDF 的印象转写——换行连字符、连字（ﬁ/ﬂ）、全半角、特殊空格差异是逐字匹配失败的
+  头号原因（核对器已做排印归一，但同源复制最稳妥）。
   材料不支撑某要素时：标 `{"status": "not_in_material", "reason": "..."}`，并在
   `uncertainties` 登记；**不得**留空，更不得编造。
 - `panels[]`：**数组顺序即阅读顺序**，面板种类：
@@ -296,6 +301,10 @@ figure_edited.svg，change_records.json 为编辑记录。）最后按 `template
 - **输入数据与图示要求矛盾**：以源数据为准，冲突写入 `uncertainties`，不迎合错误要求。
 - **实体过多图面不可读**：机制面板按主线/支线拆分，或省略 inferred 次要实体并说明；
   面板总数建议 2–6 个，超过时加大画布并保持阅读顺序。
+- **预算不足时的保底降级**：剩余请求/时间紧张时，收缩为最小可行规格——3 面板
+  （mechanism 简版 + chart + text）+ 四要素 narrative（证据齐全），一次跑通
+  run_case；**宁可 3 面板全过门禁，不要 6 面板半成品**。已通过后可增量加面板
+  重跑（同一命令）。
 - **字体缺失/中文乱码**：label 默认拉丁字符；必须中文时在 `canvas.font_family`
   **显式声明覆盖 CJK 的字体族**（如 `Noto Sans CJK SC`）——导出渲染器不做
   逐字形回退，声明链中无 CJK 覆盖族时核对按 error 拦截（matplotlib 缺失时

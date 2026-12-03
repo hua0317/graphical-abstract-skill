@@ -28,6 +28,7 @@
 | 18 | 来源/版本无法复核 | "这个数值来自哪份材料的哪个版本"无法回答 | extract 对每份材料记录 SHA256；sources 带哈希指纹；change_log 记 python/skill/材料版本；export_report 记工具版本 |
 | 19 | quote 模式漏写 value_strings 导致数值核验空转 | 引文绑定形同虚设 | 核对器缺省时从绘制值推导整数/小数拼写继续核对：引文不含该数值按 error，推导核对通过按 warning 提示补声明 |
 | 20 | 提交包含不支持文件类型被平台预检拒收（.log/.jsonl/.pdf 实测被拒，dry-run 查不出） | 提交直接失败、浪费窗口期 | `scripts/precheck.py` 本地预检：白名单/大小/符号链接/frontmatter/GitHub 链接，提交前必跑 |
+| 21 | 引文凭 PDF 视觉转写，与提取文本存在连字/破折号/特殊空格差异 | 逐字证据匹配失败 → 门禁 error → partial | 核对器对语料与引文做排印归一（连字/各类破折号/弯引号/NBSP/软连字符/µ）；提取页码标记在匹配前剥离（引文可跨页）；extract 生成 evidence_candidates.json 供直接复制；文档明确"引文必须从提取文本复制" |
 
 ## 回归题集（可复跑）
 

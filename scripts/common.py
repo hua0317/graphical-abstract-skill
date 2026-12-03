@@ -58,6 +58,26 @@ def read_text(path, default=""):
         return default
 
 
+# typography unification for quote matching: PDF extraction and agent
+# transcription routinely differ on these codepoints even when the text
+# content is identical; matching must not fail on typography alone
+_TYPO = {
+    "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
+    "–": "-", "—": "-", "−": "-", "‒": "-", "―": "-",
+    "‘": "'", "’": "'", "‚": "'",
+    "“": '"', "”": '"', "„": '"',
+    " ": " ", " ": " ", " ": " ", " ": " ",
+    "­": "",  # soft hyphen
+    "µ": "μ",  # micro sign -> Greek mu (units)
+}
+
+
 def norm_ws(text):
-    """Collapse all whitespace runs to a single space (quote matching)."""
-    return " ".join((text or "").split())
+    """Normalize typography + collapse whitespace runs (quote matching).
+
+    Applied to BOTH the corpus and every evidence quote, so a verbatim
+    match means same content, not same PDF codepoints."""
+    t = text or ""
+    for src, dst in _TYPO.items():
+        t = t.replace(src, dst)
+    return " ".join(t.split())

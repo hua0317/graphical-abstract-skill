@@ -88,7 +88,10 @@ def load_corpus(parsed_dir):
             per_file[os.path.basename(p)] = p
     texts = {}
     for name, path in per_file.items():
-        texts[name] = norm_ws(read_text(path, default=""))
+        raw = read_text(path, default="")
+        # strip extraction page markers so quotes may span page breaks
+        raw = re.sub(r"<!--\s*p\d+\s*-->", " ", raw)
+        texts[name] = norm_ws(raw)
     corpus = norm_ws(" ".join(texts.values()))
     return texts, corpus
 
