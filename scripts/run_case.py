@@ -44,6 +44,8 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from common import resolve_citations, write_json  # noqa: E402
 
 
 def eprint(*a):
@@ -319,6 +321,14 @@ def main():
 
     # ---- 2. build --------------------------------------------------
     spec = read_json(spec_path)
+    if isinstance(spec, dict):
+        # expand candidate-id references ("ref": "C3") into verbatim
+        # evidence before any downstream consumer reads the spec
+        n_cite = resolve_citations(spec, parsed)
+        if n_cite:
+            write_json(spec_path, spec)
+            eprint("[run_case] resolved %d candidate citation(s) from "
+                   "evidence_candidates.json" % n_cite)
     if not spec or not spec.get("panels"):
         if not os.path.isfile(edits_path):
             problems.append("spec_not_filled: ga_spec.json has no "
