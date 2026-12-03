@@ -458,6 +458,8 @@ def main(argv):
     write_json(os.path.join(args.outdir, "datafiles.json"), datafiles)
     write_json(os.path.join(args.outdir, "sources.json"), {
         "editable_sources": editables, "bitmap_figures": bitmaps})
+    for i, c in enumerate(candidates):
+        c["id"] = "C%d" % (i + 1)
     write_json(os.path.join(args.outdir, "evidence_candidates.json"),
                candidates)
     if args.answers and not _filled_json(args.answers, "result"):
