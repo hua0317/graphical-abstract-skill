@@ -159,8 +159,11 @@ python $SK/scripts/run_case.py --case /input/case.json --input /input \
 
 行为约定：**任何阶段失败都不静默**——诚实 partial `result.json` 始终存在（extract
 阶段已写 stub）；核对未通过时产物保留、状态降级 partial 并把门禁 errors 写入
-`exceptions`/`uncertainties`；规格未填（panels 为空）时不产出图稿，避免交付含
-示例占位内容的半成品。第 3–5 节是同一链路的分步说明，用于调试与精细控制。
+`exceptions`/`uncertainties`；规格未填（panels 为空）时**自动启用确定性兜底**：
+用 evidence_candidates 的逐字候选句拼出 4 角色文本面板图（build_mode=
+deterministic_auto、reviewed_by_agent=false、状态 partial），保证交付的是真实
+图稿而非空骨架；进程**始终以退出码 0 结束**，异常落 partial 不崩溃。第 3–5 节是
+同一链路的分步说明，用于调试与精细控制。
 
 - **编辑模式自动识别**：`/app/work/edits.json` 存在时 run_case 自动走保源编辑——
   已生成图稿则改在生成图上（模式 A，完整 check_ga 门禁 + change_records）；
