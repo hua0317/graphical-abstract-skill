@@ -6,6 +6,8 @@ Builds a small synthetic case (study notes + source table), then runs
 extract_case -> build_ga -> check_ga end to end:
 
   positive  full spec passes the gate (exit 0)
+  pos2      run_case one-shot driver delivers a contract-complete
+            success result.json end to end
   neg1      chart value that disagrees with the source table -> error
   neg2      narrative quote not present in the material -> error
   neg3      invalid panel role -> error
@@ -227,6 +229,33 @@ def main():
         rc, err = run_pipeline(work, parsed, spec)
         expect("neg5: panel entity quote miss detected",
                rc == 1 and "quote not found" in err, err, failures)
+
+        # pos2: run_case one-shot driver end-to-end
+        work2 = os.path.join(root, "work_rc")
+        out2 = os.path.join(root, "output_rc")
+        os.makedirs(work2)
+        spec2_path = os.path.join(work2, "ga_spec.json")
+        with open(spec2_path, "w", encoding="utf-8") as f:
+            json.dump(base_spec(), f, ensure_ascii=False, indent=1)
+        r = run([os.path.join(SCRIPT_DIR, "run_case.py"),
+                 "--case", os.path.join(inp, "case.json"),
+                 "--input", inp, "--work", work2, "--output", out2])
+        doc = {}
+        rp = os.path.join(out2, "result.json")
+        if os.path.isfile(rp):
+            with open(rp, encoding="utf-8") as f:
+                doc = json.load(f)
+        filled = all(doc.get(f) for f in
+                     ("editable_source", "export_artifact",
+                      "content_map", "compliance_checks"))
+        expect("pos2: run_case one-shot contract-complete success",
+               r.returncode == 0 and doc.get("status") == "success"
+               and filled
+               and os.path.isfile(os.path.join(out2, "figure.svg"))
+               and os.path.isfile(os.path.join(out2, "figure.png")),
+               "rc=%d status=%s filled=%s stderr=%s"
+               % (r.returncode, doc.get("status"), filled,
+                  r.stderr[-300:]), failures)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -235,7 +264,7 @@ def main():
         for f in failures:
             print(" - %s" % f)
         return 1
-    print("\nall 6 expectations hold (1 positive + 5 negative)")
+    print("\nall 7 expectations hold (2 positive + 5 negative)")
     return 0
 
 

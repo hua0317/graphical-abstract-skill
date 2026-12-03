@@ -19,6 +19,25 @@ description: >-
 
 # 图形摘要（绘图与核对分离）
 
+## 快速开始（三条命令）
+
+```bash
+SK=/skills/weekly-skill
+# 1) 解析案例（清点材料、提取全文/数据、写诚实 stub 与规格骨架）
+python $SK/scripts/extract_case.py --case /input/case.json --input /input \
+    --outdir /app/work/parsed --output /app/output \
+    --answers /app/work/answers.json --spec /app/work/ga_spec.json
+# 2) 读 parsed/ 产物，按 docs/ga_spec.md 填写 /app/work/ga_spec.json
+#    （四要素 narrative + panels；每条内容带材料逐字证据；编辑任务另写
+#     /app/work/edits.json，模板见 templates/edits.json）
+# 3) 一键完成合成→导出→核对→来源映射→交付（失败自动降级诚实 partial）
+python $SK/scripts/run_case.py --case /input/case.json --input /input \
+    --work /app/work --output /app/output --spec /app/work/ga_spec.json
+```
+
+要点：规格里的每个实体、关系、数值、要点都必须能在材料中逐字命中或从源表
+重算；核对未通过时先修规格再重跑第 3 条，不要绕过核对。细节与分步命令见下文。
+
 ## 用途与触发条件
 
 当任务提供固定科研材料（论文/研究描述、源数据表、既有图源文件）并要求完成**图形摘要
