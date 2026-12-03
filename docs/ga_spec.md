@@ -21,8 +21,11 @@
 }
 ```
 
-- `narrative` 每个角色：`{"statement": "...", "evidence": {source_file,
-  locator, quote}}`；quote 为材料逐字片段（空白归一化后逐字命中）。
+- `narrative` 每个角色：`{"statement": "...", "evidence": {...}}`。
+- `evidence`：`{source_file, locator, quote}`；quote 为材料逐字片段（排印
+  归一+空白归一后逐字命中）。**推荐引用式写法**：`{"ref": "C3"}`（或裸
+  `"C3"`）引用 `evidence_candidates.json` 中的候选句 id，管线在构建与核对
+  前自动展开；未解析的 id 会在门禁按 evidence 缺失报错。
   材料不支撑时：`{"status": "not_in_material", "reason": "..."}`（核对
   降级为 warning，reason 必填且须同步写入 uncertainties）。
 - `panels[]` **数组顺序即阅读顺序**；每个面板：
