@@ -311,8 +311,9 @@ figure_edited.svg，change_records.json 为编辑记录。）最后按 `template
 - **实体过多图面不可读**：机制面板按主线/支线拆分，或省略 inferred 次要实体并说明；
   面板总数建议 2–6 个，超过时加大画布并保持阅读顺序。
 - **workorder 要求逐项覆盖**：parsed 下每个 `workorder_*.json` 的导出格式、
-  画布尺寸、比例尺、必需面板角色会被核对器逐项核对（workorder_coverage.json），
-  不符即 error——workorder 要求优先于你的版面偏好。
+  画布尺寸、比例尺、必需面板角色会被核对器逐项比对（workorder_coverage.json），
+  不一致记 warning 并汇入 uncertainties——workorder 要求优先于你的版面偏好，
+  写 spec 前先逐条核对 workorder。
 - **预算不足时的保底降级**：剩余请求/时间紧张时，收缩为最小可行规格——3 面板
   （mechanism 简版 + chart + text）+ 四要素 narrative（证据齐全），一次跑通
   run_case；**宁可 3 面板全过门禁，不要 6 面板半成品**。已通过后可增量加面板
