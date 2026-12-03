@@ -151,8 +151,16 @@ def check_chart_panel(pid, chart_data, texts, fmap, rep):
                           % (pid, name))
                 continue
             by_cat = {}
+            dupes = set()
             for row in rows:
-                by_cat.setdefault(str(row.get(ccol, "")).strip(), row)
+                key = str(row.get(ccol, "")).strip()
+                if key in by_cat:
+                    dupes.add(key)
+                by_cat.setdefault(key, row)
+            for d in sorted(dupes):
+                rep.warn("chart", "panel %s series '%s': duplicate "
+                         "category '%s' in %s; first row used"
+                         % (pid, name, d, sf))
             for ci, cat in enumerate(cats):
                 if ci >= len(vals):
                     break

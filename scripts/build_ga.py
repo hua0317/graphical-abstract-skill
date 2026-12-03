@@ -230,10 +230,16 @@ def main(argv):
     rows = int(math.ceil(n / float(cols)))
     cell_w = (CW - PAD * (cols + 1)) / cols
     cell_h = (CHh - TITLE_H - PAD * (rows + 1)) / rows
+    # center a short last row instead of leaving a trailing empty slot
+    last_row = rows - 1
+    n_last = n - last_row * cols
+    last_shift = (cols - n_last) * (cell_w + PAD) / 2.0 \
+        if n_last < cols else 0.0
     cells = []
     for i, p in enumerate(rendered):
         r, c = divmod(i, cols)
-        x0 = PAD + c * (cell_w + PAD)
+        x0 = PAD + c * (cell_w + PAD) \
+            + (last_shift if r == last_row else 0.0)
         y0 = TITLE_H + PAD + r * (cell_h + PAD)
         avail_w = cell_w
         avail_h = cell_h - ROLE_H - 6

@@ -116,23 +116,27 @@ def auto_answers(answers_path, case, spec, parsed_dir, artifacts,
         low = f.lower()
         val = None
         if "edit" in low or ("source" in low and "resource" not in low) \
-                or "svg" in low or "figure" in low or "abstract" in low \
-                or "diagram" in low:
+                or "svg" in low or "vector" in low or "figure" in low \
+                or "abstract" in low or "diagram" in low:
             val = ref("edited_svg") or ref("svg")
         elif "export" in low or "png" in low or "pdf" in low \
-                or "artifact" in low or "preview" in low:
+                or "artifact" in low or "preview" in low \
+                or "render" in low:
             val = ref("export_report")
         elif "map" in low or "trace" in low or "provenance" in low:
             # edit-only runs have no generated figure; the change
             # records are the element->source mapping there
             val = ref("content_map") or ref("change_records")
-        elif "complian" in low or "check" in low or "verif" in low:
+        elif "complian" in low or "check" in low or "verif" in low \
+                or "gate" in low:
             val = ref("check_report")
         elif "except" in low:
             val = problems or []
         elif "uncert" in low or "limit" in low:
             val = problems or []
-        elif "spec" in low:
+        elif "modif" in low or "changelog" in low or "change" in low:
+            val = ref("change_records")
+        elif "spec" in low or "narrative" in low or "story" in low:
             val = ref("spec")
         if val is not None:
             res[f] = val
