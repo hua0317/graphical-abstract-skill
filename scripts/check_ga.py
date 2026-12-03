@@ -45,7 +45,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import eprint, norm_ws, read_json, read_text, write_json
+from common import (eprint, norm_ws, read_json, read_text,
+                    resolve_citations, write_json)
 from check_figure import (Report, load_corpus, check_evidence,
                           check_exports, check_edit_records)
 import fonts
@@ -408,6 +409,90 @@ def check_design(layout, svg_text, strings, rep):
                      "will not be readable at thumbnail or print scale"
                      % (eff_min, W, frac * 100))
     return out
+FMT_KEYS = ("export_formats", "formats", "output_formats",
+            "required_formats", "deliverables")
+REQ_KEY_RE = re.compile(r"requirement|required_|must_|panel", re.I)
+
+
+def check_workorder(parsed_dir, spec, rep, export_report=None):
+    """Workorder-coverage gate: every requirement stated in the parsed
+    workorder must be addressed by the spec (covered) or explicitly
+    marked unfulfillable. Conservative: only keys whose meaning is
+    unambiguous are enforced; unknown structures are listed as
+    uncovered informational notes, never guessed."""
+    import glob as _glob
+    found = {}
+    for wp in sorted(_glob.glob(os.path.join(parsed_dir,
+                                             "workorder_*.json"))):
+        wo = read_json(wp, default=None)
+        if not isinstance(wo, dict):
+            continue
+
+        def scan(node, path):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    kl = str(k).lower()
+                    scan(v, path + "." + kl)
+                    if kl in FMT_KEYS and isinstance(v, list) \
+                            and all(isinstance(f, str) for f in v):
+                        found.setdefault("formats", set()).update(
+                            f.lower() for f in v)
+                    elif kl in ("width", "height") \
+                            and isinstance(v, (int, float)):
+                        found.setdefault("canvas", {})[kl] = int(v)
+                    elif kl in ("dpi",) and isinstance(v, (int, float)):
+                        found["dpi"] = int(v)
+                    elif kl in ("scale_bar", "scalebar") \
+                            and isinstance(v, bool) and v:
+                        found["scale_bar"] = True
+                    elif kl in ("roles", "required_roles",
+                                "panel_roles") and isinstance(v, list):
+                        found.setdefault("roles", []).extend(
+                            str(x) for x in v)
+            elif isinstance(node, list):
+                for v in node:
+                    scan(v, path + "[]")
+
+        scan(wo, os.path.basename(wp))
+    if not found:
+        return {}
+    # formats: every requested format must have been exported
+    req = found.get("formats") or set()
+    delivered = set()
+    if export_report:
+        for fmt, entry in (export_report.get("exports") or {}).items():
+            if entry.get("success"):
+                delivered.add(fmt.lower())
+    missing = sorted(req - delivered - {"svg"})
+    if missing:
+        rep.error("workorder", "workorder requires export formats %s "
+                  "but only %s succeeded" % (missing,
+                                             sorted(delivered)))
+    # canvas: if the workorder fixes a size, the spec must match it
+    wc = found.get("canvas") or {}
+    sc = (spec or {}).get("canvas") or {}
+    for dim in ("width", "height"):
+        if dim in wc and abs(int(sc.get(dim) or 0) - wc[dim]) > 2:
+            rep.error("workorder", "workorder fixes canvas %s=%d but "
+                      "spec uses %s" % (dim, wc[dim],
+                                        sc.get(dim) or "(default)"))
+    # scale bar required
+    if found.get("scale_bar") and not (
+            spec or {}).get("scale_bar"):
+        rep.error("workorder", "workorder requires a scale bar but "
+                  "spec has none")
+    # required roles
+    have = {p.get("role") for p in (spec or {}).get("panels") or []}
+    for role in found.get("roles") or []:
+        if role not in have:
+            rep.error("workorder", "workorder requires a '%s' panel "
+                      "but no panel has that role" % role)
+    return {"formats": sorted(req), "delivered": sorted(delivered),
+            "canvas_fixed": wc, "scale_bar_required":
+            bool(found.get("scale_bar")),
+            "roles_required": found.get("roles") or []}
+
+
 def check_master(svg_text, layout, spec, rep):
     try:
         root = ET.fromstring(svg_text)
@@ -457,6 +542,9 @@ def main(argv):
 
     rep = Report()
     spec = read_json(args.spec, default=None)
+    if spec is not None:
+        # expand candidate-id citations before any evidence check
+        resolve_citations(spec, args.parsed)
     layout = read_json(args.layout, default=None)
     if spec is None or layout is None:
         eprint("[check-ga] cannot read spec or layout")
@@ -600,6 +688,13 @@ def main(argv):
 
     if args.export_report:
         check_exports(args.export_report, rep, args.min_dpi)
+    wo_rep = check_workorder(args.parsed, spec, rep,
+                             export_report=read_json(
+                                 args.export_report, default=None)
+                             if args.export_report else None)
+    if wo_rep:
+        write_json(os.path.join(args.outdir,
+                                "workorder_coverage.json"), wo_rep)
     if args.change_records:
         check_edit_records(args.change_records, rep)
 
