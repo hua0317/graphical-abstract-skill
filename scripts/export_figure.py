@@ -35,6 +35,77 @@ CHROMIUM_PATHS = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 )
 
+SOFFICE_PATHS = (
+    r"C:\Program Files\LibreOffice\program\soffice.exe",
+    r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    "/usr/bin/soffice", "/usr/bin/libreoffice",
+    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+)
+
+
+def try_soffice(svg, out, fmt, dpi):
+    """LibreOffice headless: svg -> pdf directly, or svg -> pdf then
+    pdftoppm -> png (the office-renderer + pdf-render-tool chain of the
+    runtime contract)."""
+    exe = None
+    for name in ("soffice", "libreoffice"):
+        exe = which(name)
+        if exe:
+            break
+    if not exe:
+        for p in SOFFICE_PATHS:
+            if os.path.isfile(p):
+                exe = p
+                break
+    if not exe:
+        return None, "soffice not found"
+    try:
+        tmpdir = os.path.dirname(os.path.abspath(out))
+        if fmt == "pdf":
+            r = subprocess.run(
+                [exe, "--headless", "--convert-to", "pdf",
+                 "--outdir", tmpdir, svg],
+                capture_output=True, timeout=180)
+            pdf = os.path.join(
+                tmpdir,
+                os.path.splitext(os.path.basename(svg))[0] + ".pdf")
+            if os.path.isfile(pdf):
+                if os.path.abspath(pdf) != os.path.abspath(out):
+                    import shutil as _sh
+                    _sh.move(pdf, out)
+                return "soffice", None
+            return None, "soffice rc=%d %s" % (
+                r.returncode, (r.stderr or b"")[:160])
+        # png via pdf + pdftoppm
+        r = subprocess.run(
+            [exe, "--headless", "--convert-to", "pdf",
+             "--outdir", tmpdir, svg],
+            capture_output=True, timeout=180)
+        pdf = os.path.join(
+            tmpdir,
+            os.path.splitext(os.path.basename(svg))[0] + ".pdf")
+        if not os.path.isfile(pdf):
+            return None, "soffice pdf rc=%d %s" % (
+                r.returncode, (r.stderr or b"")[:160])
+        ppm = which("pdftoppm")
+        if not ppm:
+            return None, "soffice made pdf but pdftoppm not found"
+        base = out[:-4] if out.lower().endswith(".png") else out
+        r = subprocess.run([ppm, "-r", str(dpi), "-png", pdf, base],
+                           capture_output=True, timeout=180)
+        cand = base + "-1.png"
+        if os.path.isfile(cand):
+            import shutil as _sh
+            _sh.move(cand, out)
+            try:
+                os.remove(pdf)
+            except OSError:
+                pass
+            return "soffice+pdftoppm", None
+        return None, "pdftoppm rc=%d" % r.returncode
+    except Exception as exc:
+        return None, "soffice failed: %s" % exc
+
 
 def which(name):
     return shutil.which(name)
@@ -440,7 +511,8 @@ def export(svg, outdir, formats, dpi):
         out = os.path.join(outdir, "%s.%s" % (base, fmt))
         attempts = []
         tool = None
-        for fn in (try_cairosvg, try_rsvg, try_inkscape, try_chromium):
+        for fn in (try_cairosvg, try_rsvg, try_inkscape, try_chromium,
+                   try_soffice):
             tool, err = fn(svg, out, fmt, dpi)
             attempts.append({"tool": fn.__name__.replace("try_", ""),
                              "ok": bool(tool), "error": err})
