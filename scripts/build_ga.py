@@ -255,7 +255,13 @@ def main(argv):
         cells.append({"panel": p["id"], "row": r, "col": c,
                       "x": x0, "y": y0, "w": cell_w, "h": cell_h,
                       "scale": round(s, 4), "ox": round(ox, 2),
-                      "oy": round(oy, 2)})
+                      "oy": round(oy, 2),
+                      # panel-intrinsic geometry + identity, so the
+                      # matplotlib fallback can re-render the master
+                      # page without parsing SVG
+                      "kind": p["kind"], "role": p["role"],
+                      "title": p["title"], "pw": p["w"], "ph": p["h"],
+                      "dir": p["artifacts"].get("dir")})
 
     # --- emit master SVG ---------------------------------------------------
     parts = [
@@ -348,9 +354,11 @@ def main(argv):
         f.write(svg + "\n")
 
     write_json(os.path.join(args.outdir, "layout_ga.json"), {
-        "canvas": {"width": CW, "height": CHh, "font_family": font},
+        "canvas": {"width": CW, "height": CHh, "font_family": font,
+                   "title": spec.get("title") or ""},
         "grid": {"columns": cols, "rows": rows},
         "cells": cells,
+        "scale_bar": (spec.get("scale_bar") or {}).get("label") or None,
         "panels": [{"id": p["id"], "kind": p["kind"], "role": p["role"],
                     "title": p["title"], "artifacts": p["artifacts"]}
                    for p in rendered],

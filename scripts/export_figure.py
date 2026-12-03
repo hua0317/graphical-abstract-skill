@@ -201,6 +201,228 @@ def try_matplotlib(svg, out, fmt, dpi, layout_path):
         return None, "matplotlib fallback failed: %s" % exc
 
 
+ROLE_CHIP = {"problem": "#6A3D9A", "method": "#1B7837",
+             "result": "#B2182B", "conclusion": "#2166AC"}
+ROLE_TEXT = {"problem": "PROBLEM", "method": "METHOD",
+             "result": "RESULT", "conclusion": "CONCLUSION"}
+
+
+def _draw_mech_panel(ax, lay, ox, oy, s):
+    """Re-render one mechanism/flow panel from its layout.json."""
+    from matplotlib.patches import Ellipse, FancyBboxPatch, Rectangle
+    cv = lay["canvas"]
+    pw = cv["width"]
+
+    def X(v):
+        return ox + v * s
+
+    def Y(v):
+        return oy + v * s
+
+    for b in (lay.get("bands") or {}).values():
+        h = (b["y1"] - b["y0"]) * s
+        if b.get("kind") == "membrane":
+            ax.add_patch(Rectangle((X(0), Y(b["y0"])), pw * s, h,
+                                   facecolor="#FBF7EF", edgecolor="none"))
+            for yy in (b["y0"] + 8, b["y1"] - 8):
+                ax.plot([X(8), X(pw - 8)], [Y(yy), Y(yy)],
+                        color="#8C6D31", lw=max(0.8, 2 * s))
+        else:
+            ax.add_patch(Rectangle((X(0), Y(b["y0"])), pw * s, h,
+                                   facecolor="#F4F6F8",
+                                   edgecolor="#DDDDDD", lw=0.8))
+        if b.get("label"):
+            ax.text(X(10), Y(b["y0"] + 14), b["label"],
+                    fontsize=max(6, 9 * s), color="#666666")
+    for e in (lay.get("edges") or {}).values():
+        p0, p1 = e["p0"], e["p1"]
+        ls = "--" if e.get("dash") else "-"
+        col = "#333333"
+        if e.get("type") == "inhibition":
+            ax.plot([X(p0[0]), X(p1[0])], [Y(p0[1]), Y(p1[1])],
+                    color=col, lw=max(0.8, e["width"] * s), ls=ls)
+            ax.plot([X(p1[0])], [Y(p1[1])], marker="|",
+                    ms=max(4, 9 * s), mew=max(1, 2 * s), color=col)
+        else:
+            ax.annotate("", xy=(X(p1[0]), Y(p1[1])),
+                        xytext=(X(p0[0]), Y(p0[1])),
+                        arrowprops=dict(arrowstyle="->", color=col,
+                                        lw=max(0.8, e["width"] * s),
+                                        linestyle=ls))
+    for n in (lay.get("nodes") or {}).values():
+        w, h = n["w"] * s, (n["h"] + 8) * s
+        fc = n.get("fill") or "#FFFFFF"
+        if n["shape"] == "ellipse":
+            ax.add_patch(Ellipse((X(n["x"]), Y(n["y"])), w, h,
+                                 facecolor=fc, edgecolor="#333333",
+                                 lw=1.0))
+        else:
+            ls = "--" if n["shape"] == "dashed-rrect" else "-"
+            ax.add_patch(FancyBboxPatch(
+                (X(n["x"]) - w / 2, Y(n["y"]) - h / 2), w, h,
+                boxstyle="round,pad=0.02,rounding_size=6",
+                facecolor=fc, edgecolor="#333333", lw=1.0,
+                linestyle=ls))
+        ax.text(X(n["x"]), Y(n["y"]), n["label"], ha="center",
+                va="center", fontsize=max(5.5, 10 * s),
+                style="italic" if n.get("gene_style") else "normal")
+
+
+def _draw_chart_panel(ax, cd, ox, oy, s, pw, ph):
+    """Redraw one chart from chart_data.json (source-bound values)."""
+    from matplotlib.patches import Rectangle
+    cats = cd.get("categories") or []
+    series = cd.get("series") or []
+    dom = cd.get("y_domain") or [0.0, 1.0]
+    lo, hi = float(dom[0]), float(dom[1] or 1.0) or 1.0
+    x0, x1 = ox + 62 * s, ox + (pw - 18) * s
+    y0, y1 = oy + (ph - 48) * s, oy + 22 * s
+
+    def Y(v):
+        return y0 - (float(v) - lo) / (hi - lo) * (y0 - y1)
+
+    ax.plot([x0, x1], [y0, y0], color="#333333", lw=1.0)
+    ax.plot([x0, x0], [y1, y0], color="#333333", lw=1.0)
+    for t in range(6):
+        v = lo + (hi - lo) * t / 5.0
+        ax.text(x0 - 4 * s, Y(v), "%g" % v, ha="right", va="center",
+                fontsize=max(5, 8 * s))
+    if not cats:
+        return
+    slot = (x1 - x0) / len(cats)
+    for i, c in enumerate(cats):
+        ax.text(x0 + slot * (i + 0.5), y0 + 12 * s, str(c),
+                ha="center", fontsize=max(5, 8 * s))
+    nb = max(1, len(series))
+    for si, sr in enumerate(series):
+        vals = sr.get("values") or []
+        col = sr.get("color") or "#2166AC"
+        if cd.get("chart_type") == "bar":
+            bw = slot * 0.55 / nb
+            for i, v in enumerate(vals):
+                bx = x0 + slot * (i + 0.5) - slot * 0.55 / 2 \
+                    + si * bw
+                ax.add_patch(Rectangle((bx, Y(v)), bw, y0 - Y(v),
+                                       facecolor=col, edgecolor="none"))
+                ax.text(bx + bw / 2, Y(v) - 8 * s, str(v), ha="center",
+                        fontsize=max(5, 8 * s))
+        else:
+            xs = [x0 + slot * (i + 0.5) for i in range(len(vals))]
+            ax.plot(xs, [Y(v) for v in vals], color=col,
+                    lw=max(1, 2 * s), marker="o", ms=max(2, 5 * s))
+            for x, v in zip(xs, vals):
+                ax.text(x, Y(v) - 10 * s, str(v), ha="center",
+                        fontsize=max(5, 8 * s))
+    if cd.get("y_label"):
+        lab = cd["y_label"] + (" (%s)" % cd["unit"]
+                               if cd.get("unit") else "")
+        ax.text(ox + 14 * s, (y0 + y1) / 2, lab, rotation=90,
+                ha="center", va="center", fontsize=max(5, 8.5 * s))
+    if cd.get("x_label"):
+        ax.text((x0 + x1) / 2, y0 + 30 * s, cd["x_label"], ha="center",
+                fontsize=max(5, 8.5 * s))
+
+
+def _draw_text_panel(ax, ps, ox, oy, s):
+    y = oy + 28 * s
+    for b in (ps.get("bullets") or []):
+        txt = b.get("text") if isinstance(b, dict) else str(b)
+        ax.text(ox + 14 * s, y, u"\u2022 " + (txt or ""),
+                fontsize=max(6, 10 * s), va="top")
+        y += 30 * s
+
+
+def try_matplotlib_master(svg, out, fmt, dpi):
+    """Fallback preview of the MASTER page from layout_ga.json plus
+    per-panel artifacts (mechanism layout.json / chart_data.json /
+    panel spec). Simplified vs the SVG render; recorded as a fallback
+    so it can never be mistaken for one."""
+    svg_dir = os.path.dirname(os.path.abspath(svg))
+    lg_path = os.path.join(svg_dir, "layout_ga.json")
+    if not os.path.isfile(lg_path):
+        return None, "layout_ga.json missing; master fallback needs it"
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import (Ellipse, FancyBboxPatch,
+                                        Rectangle)
+        import fonts as _fonts
+        _fonts.apply_rcparams(cjk=True)
+    except Exception as exc:
+        return None, "matplotlib unavailable: %s" % exc
+    lg = read_json(lg_path, default=None)
+    if not lg or not lg.get("cells"):
+        return None, "layout_ga.json unreadable or has no cells"
+    try:
+        cv = lg["canvas"]
+        W, H = float(cv["width"]), float(cv["height"])
+        fig, ax = plt.subplots(figsize=(W / 100.0, H / 100.0), dpi=100)
+        ax.set_xlim(0, W)
+        ax.set_ylim(H, 0)
+        ax.axis("off")
+        ax.add_patch(Rectangle((0, 0), W, H, facecolor="#FFFFFF",
+                               edgecolor="none"))
+        if cv.get("title"):
+            ax.text(W / 2, 30, cv["title"], ha="center", va="center",
+                    fontsize=13, weight="bold")
+        for cell in lg["cells"]:
+            s = float(cell.get("scale") or 1.0)
+            ox, oy = float(cell["ox"]), float(cell["oy"])
+            pw, ph = float(cell.get("pw") or 0), float(cell.get("ph") or 0)
+            role = cell.get("role") or ""
+            ax.add_patch(Rectangle((cell["x"], cell["y"]), cell["w"],
+                                   cell["h"], facecolor="none",
+                                   edgecolor="#DDDDDD", lw=1.0))
+            chip = ROLE_TEXT.get(role, (role or "panel").upper())
+            chip_w = max(64, int(7.8 * len(chip)) + 14)
+            ax.add_patch(FancyBboxPatch(
+                (cell["x"] + 8, cell["y"] + 4), chip_w, 16,
+                boxstyle="round,pad=0.02,rounding_size=8",
+                facecolor=ROLE_CHIP.get(role, "#555555"),
+                edgecolor="none"))
+            ax.text(cell["x"] + 14, cell["y"] + 12, chip, fontsize=6.8,
+                    color="#FFFFFF", weight="bold", va="center")
+            if cell.get("title"):
+                ax.text(cell["x"] + 12 + chip_w + 8, cell["y"] + 12,
+                        cell["title"], fontsize=9.5, weight="bold",
+                        va="center", color="#333333")
+            d = cell.get("dir") or ""
+            kind = cell.get("kind")
+            try:
+                if kind in ("mechanism", "flow"):
+                    pl = read_json(os.path.join(d, "layout.json"),
+                                   default=None)
+                    if pl:
+                        _draw_mech_panel(ax, pl, ox, oy, s)
+                elif kind == "chart":
+                    cd = read_json(os.path.join(d, "chart_data.json"),
+                                   default=None)
+                    if cd:
+                        _draw_chart_panel(ax, cd, ox, oy, s, pw, ph)
+                elif kind == "text":
+                    ps = read_json(os.path.join(d, "spec.json"),
+                                   default=None) or {}
+                    _draw_text_panel(ax, ps, ox, oy, s)
+            except Exception as exc:
+                ax.text(ox, oy + 12, "[panel %s: %s]"
+                        % (cell.get("panel"), str(exc)[:70]),
+                        fontsize=7, color="#B2182B")
+        sb = lg.get("scale_bar")
+        if sb:
+            ax.plot([W - 160, W - 40], [H - 14, H - 14],
+                    color="#333333", lw=2.5)
+            ax.text(W - 100, H - 22, sb, ha="center", fontsize=8)
+        if fmt == "png":
+            fig.savefig(out, dpi=dpi, facecolor="white")
+        else:
+            fig.savefig(out, facecolor="white")
+        plt.close(fig)
+        return "matplotlib-master-fallback", None
+    except Exception as exc:
+        return None, "matplotlib master fallback failed: %s" % exc
+
+
 def export(svg, outdir, formats, dpi):
     layout_path = os.path.join(os.path.dirname(os.path.abspath(svg)),
                                "layout.json")
@@ -224,6 +446,11 @@ def export(svg, outdir, formats, dpi):
                              "ok": bool(tool), "error": err})
             if tool:
                 break
+        if not tool:
+            # master page (graphical abstract): layout_ga.json present
+            tool, err = try_matplotlib_master(svg, out, fmt, dpi)
+            attempts.append({"tool": "matplotlib-master-fallback",
+                             "ok": bool(tool), "error": err})
         if not tool:
             tool, err = try_matplotlib(svg, out, fmt, dpi, layout_path)
             attempts.append({"tool": "matplotlib-fallback",
