@@ -30,6 +30,7 @@
 | 20 | 提交包含不支持文件类型被平台预检拒收（.log/.jsonl/.pdf 实测被拒，dry-run 查不出） | 提交直接失败、浪费窗口期 | `scripts/precheck.py` 本地预检：白名单/大小/符号链接/frontmatter/GitHub 链接，提交前必跑 |
 | 21 | 引文凭 PDF 视觉转写，与提取文本存在连字/破折号/特殊空格差异 | 逐字证据匹配失败 → 门禁 error → partial | 核对器对语料与引文做排印归一（连字/各类破折号/弯引号/NBSP/软连字符/µ）；提取页码标记在匹配前剥离（引文可跨页）；extract 生成 evidence_candidates.json 供直接复制；文档明确"引文必须从提取文本复制" |
 | 22 | 主图 PNG/PDF 导出回退只找 SVG 同目录 layout.json（面板级），主图旁无此文件 | 评测沙箱无 cairosvg/rsvg/inkscape/chromium 时导出必失败 → 交付无预览 → partial | export 探测链新增 matplotlib-master-fallback：从 layout_ga.json（cells 携带 kind/role/title/pw/ph/dir 与各面板 layout.json/chart_data.json/spec.json）重绘主图，数值直接取源绑定值；桩掉全部渲染器实测 PNG/PDF 均真实非空白（3360×1880 nonwhite 6.8%）|
+| 23 | 等栅格版面：核心结果与次要面板同大小，画布文字超预算、缩略图字号过小 | 评审按"缩略图 3 秒/全图 30 秒"判层级与可读性 → 实际效果分低 | layout.weights 支持主角面板约 2 倍份额（按行归一、确定性）；check_ga design 门禁量化三项（单元格分配比 ≥1.5、词预算 ≤60、最小有效字号 ≥ 画布宽 0.5%）→ design_report.json，warning 入 result.uncertainties 供复核，不拦交付 |
 
 ## 回归题集（可复跑）
 

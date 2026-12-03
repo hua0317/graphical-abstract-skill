@@ -393,6 +393,7 @@ def main():
 
     # ---- 4. hard gate ----------------------------------------------
     gate_errors = []
+    design_notes = []
     gate_report = os.path.join(checkdir, "check_ga.json")
     if args.skip_check:
         problems.append("hard gate skipped by --skip-check")
@@ -435,6 +436,16 @@ def main():
                         "missing")
 
     # ---- 5. content map --------------------------------------------
+    # reader-metrics findings are honest design feedback, not contract
+    # failures: surface them in uncertainties (the reviewer sees what
+    # we measured), keep status unaffected.
+    gate_rep = read_json(gate_report) or {}
+    for w in gate_rep.get("warnings") or []:
+        if w.get("check") == "design":
+            m = w.get("message") or w.get("msg") or str(w)
+            if m not in design_notes:
+                design_notes.append(m)
+
     content_map = os.path.join(work, "content_map.json")
     if os.path.isfile(svg) and os.path.isfile(layout):
         rc, tail = stage([
@@ -480,7 +491,7 @@ def main():
                      uncertainties=["build_result failed rc=%d" % rc])
         return 0
     patch_result(outdir, status=status, exceptions=problems,
-                 uncertainties=problems if problems else [])
+                 uncertainties=(problems or []) + design_notes)
 
     dt = time.time() - t0
     eprint("[run_case] status=%s problems=%d artifacts=%d elapsed=%.1fs"

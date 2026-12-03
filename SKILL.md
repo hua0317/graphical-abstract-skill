@@ -108,6 +108,9 @@ ga_spec 骨架（narrative 四要素就位、panels 故意留空——面板必�
 关键词定位后只读上下文；源数据看 `datafiles.json` 的列名与样例行即可，数值上图前回查
 原文。schema 与全部字段约定见 `docs/ga_spec.md`；骨架在 `/app/work/ga_spec.json`。
 
+- `layout`：可选 `columns`；**`weights`**（与 panels 数组等长的正数列表）给
+  承载核心结果的面板约 2 倍份额，如 `[1,1,2]` 或 `[1,1,2,2,1]`。
+  **等栅格会被设计门禁判"四块相等是表格不是摘要"**——图形摘要必须有唯一主角。
 - `narrative`：四要素各一条 `statement`（图面/图注用的一句话）+ `evidence`
   （`{source_file, locator, quote}`，quote 为材料逐字片段，核对脚本逐字命中检查）。
   **quote 必须从 `fulltext_*.md` 或 `evidence_candidates.json` 中复制**，不要凭阅读

@@ -39,6 +39,7 @@ Usage:
 import argparse
 import csv
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -311,6 +312,102 @@ def check_schema(spec, rep):
     return panels
 
 
+DESIGN_WORD_BUDGET = 60
+DESIGN_LEGIBLE_FRAC = 0.005
+DESIGN_DOMINANCE_RATIO = 1.5
+
+
+def check_design(layout, svg_text, strings, rep):
+    """Reader-metrics gate (hierarchy / word budget / legibility floor).
+
+    Learned from the top-scoring approach to this challenge: what
+    decides a graphical abstract score is not beauty but measurable
+    reading conditions — ONE dominant element (four equal panels read
+    as a table), a hard word budget, and text that survives thumbnail
+    scale. These are turned into numbers so the agent fixes the SPEC
+    (weights, blocks, labels) instead of eyeballing the PNG. Output in
+    design_report.json; all three are warnings (quality findings, not
+    contract violations — the hard gates stay hard)."""
+    cells = (layout or {}).get("cells") or []
+    cv = (layout or {}).get("canvas") or {}
+    out = {}
+    W = float(cv.get("width") or 0)
+    H = float(cv.get("height") or 0)
+    if cells and W > 0 and H > 0:
+        # dominance is about how the PAGE is divided (cell allocation),
+        # which is what a reader perceives; drawn content share reported
+        cell_areas = [float(c.get("w") or 0) * float(c.get("h") or 0)
+                      for c in cells]
+        drawn = []
+        for c in cells:
+            s = float(c.get("scale") or 0.0)
+            drawn.append(max(0.0, float(c.get("pw") or 0) * s
+                             * float(c.get("ph") or 0) * s))
+        i_max = cell_areas.index(max(cell_areas))
+        alloc = max(cell_areas) / (W * H)
+        mean = sum(cell_areas) / (len(cell_areas) * (W * H))
+        out["dominant_panel"] = cells[i_max].get("panel")
+        out["dominant_cell_share"] = round(alloc, 3)
+        out["dominant_drawn_share"] = round(
+            max(drawn) / (W * H), 3)
+        # a panel dominates when its page allocation clearly exceeds the
+        # average; equal cells read as a table, not an abstract
+        if len(cells) > 1 and alloc < DESIGN_DOMINANCE_RATIO * mean:
+            rep.warn("design", "no dominant element: %d equal panels, "
+                     "largest (%s) holds only %.0f%% of the page. Four "
+                     "equal panels read as a table, not an abstract: "
+                     "set layout.weights so the panel carrying the key "
+                     "result gets ~2x the share of the others"
+                     % (len(cells), out["dominant_panel"],
+                        alloc * 100))
+        out["n_panels"] = len(cells)
+        if len(cells) > 5:
+            rep.warn("design", "%d panels (> 5): a one-claim abstract "
+                     "usually needs 2-4; merge supporting panels or "
+                     "move detail to the caption" % len(cells))
+    words = 0
+    for s in strings:
+        t = (s or "").strip()
+        if not t or t in ("PROBLEM", "METHOD", "RESULT", "CONCLUSION"):
+            continue
+        # CJK: every character is a word; otherwise whitespace tokens.
+        # (len(t.split()) alone would count a whole Chinese sentence as 1)
+        words += len(re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]|"
+                                r"[A-Za-z0-9\u00b5%.\-]+", t))
+    out["word_count"] = words
+    if words > DESIGN_WORD_BUDGET:
+        rep.warn("design", "canvas carries %d words (> %d budget): cut "
+                 "blocks or move sentences into text-panel bullets, do "
+                 "not shrink every label" % (words, DESIGN_WORD_BUDGET))
+    # effective smallest text on the MASTER page: panel-internal font
+    # sizes times the panel scale actually applied in layout
+    eff_min = None
+    for c in cells:
+        sc = float(c.get("scale") or 0.0)
+        d = c.get("dir") or ""
+        psvg = os.path.join(d, "panel.svg")
+        if not (sc > 0 and os.path.isfile(psvg)):
+            continue
+        txt = read_text(psvg, default="")
+        for m in re.finditer(r'font-size="([\d.]+)"', txt):
+            eff = float(m.group(1)) * sc
+            if eff_min is None or eff < eff_min:
+                eff_min = eff
+    if eff_min is None:
+        for m in re.finditer(r'font-size="([\d.]+)"', svg_text):
+            eff = float(m.group(1))
+            if eff_min is None or eff < eff_min:
+                eff_min = eff
+    if eff_min is not None and W > 0:
+        frac = eff_min / W
+        out["smallest_effective_units"] = round(eff_min, 2)
+        out["smallest_fraction_of_width"] = round(frac, 5)
+        if frac < DESIGN_LEGIBLE_FRAC:
+            rep.warn("design", "smallest effective text is %.1f units "
+                     "on a %.0f-unit-wide canvas (%.2f%% of width): it "
+                     "will not be readable at thumbnail or print scale"
+                     % (eff_min, W, frac * 100))
+    return out
 def check_master(svg_text, layout, spec, rep):
     try:
         root = ET.fromstring(svg_text)
@@ -437,6 +534,10 @@ def main(argv):
             check_evidence(items, texts, rep, "text")
 
     strings = check_master(svg_text, layout, spec, rep)
+
+    # reader-metrics design gate (warnings + design_report.json)
+    design = check_design(layout, svg_text, strings, rep)
+    write_json(os.path.join(args.outdir, "design_report.json"), design)
 
     # optional scale bar: declared -> evidence verbatim + present on canvas
     sb = spec.get("scale_bar")

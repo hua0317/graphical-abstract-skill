@@ -222,46 +222,63 @@ def main(argv):
                          "artifacts": artifacts})
 
     # --- deterministic grid layout in reading order ------------------------
+    # Optional weights (spec.layout.weights, per-panel, reading order):
+    # a graphical abstract needs ONE dominant element; give the key panel
+    # a larger share, e.g. [1, 2] or [1, 1, 2]. Without weights the grid
+    # is uniform (still valid, but the hierarchy gate will warn).
     n = len(rendered)
-    cols = int((spec.get("layout") or {}).get("columns") or 0)
+    layout_opt = spec.get("layout") or {}
+    cols = int(layout_opt.get("columns") or 0)
     if cols <= 0:
         cols = 1 if n == 1 else (2 if n <= 4 else 3)
     cols = min(cols, n)
     rows = int(math.ceil(n / float(cols)))
-    cell_w = (CW - PAD * (cols + 1)) / cols
-    cell_h = (CHh - TITLE_H - PAD * (rows + 1)) / rows
-    # center a short last row instead of leaving a trailing empty slot
-    last_row = rows - 1
-    n_last = n - last_row * cols
-    last_shift = (cols - n_last) * (cell_w + PAD) / 2.0 \
-        if n_last < cols else 0.0
+    weights = layout_opt.get("weights")
+    if not isinstance(weights, list) or len(weights) != n:
+        weights = [1.0] * n
+    try:
+        weights = [float(w) if float(w) > 0 else 1.0 for w in weights]
+    except (TypeError, ValueError):
+        weights = [1.0] * n
     cells = []
-    for i, p in enumerate(rendered):
-        r, c = divmod(i, cols)
-        x0 = PAD + c * (cell_w + PAD) \
-            + (last_shift if r == last_row else 0.0)
-        y0 = TITLE_H + PAD + r * (cell_h + PAD)
-        avail_w = cell_w
-        avail_h = cell_h - ROLE_H - 6
-        s = min(avail_w / p["w"], avail_h / p["h"])
-        s = min(s, 1.0)  # never upscale: keeps text readable, honest scale
-        if s < 0.55:
-            warnings.append(
-                "panel %s scaled to %.2f (<0.55): text may be too small; "
-                "enlarge canvas, reduce panel content or increase its "
-                "cell share" % (p["id"], s))
-        ox = x0 + (cell_w - p["w"] * s) / 2.0
-        oy = y0 + ROLE_H + 6 + (avail_h - p["h"] * s) / 2.0
-        cells.append({"panel": p["id"], "row": r, "col": c,
-                      "x": x0, "y": y0, "w": cell_w, "h": cell_h,
-                      "scale": round(s, 4), "ox": round(ox, 2),
-                      "oy": round(oy, 2),
-                      # panel-intrinsic geometry + identity, so the
-                      # matplotlib fallback can re-render the master
-                      # page without parsing SVG
-                      "kind": p["kind"], "role": p["role"],
-                      "title": p["title"], "pw": p["w"], "ph": p["h"],
-                      "dir": p["artifacts"].get("dir")})
+    for r in range(rows):
+        idx = [i for i in range(n) if i // cols == r]
+        row_w = [weights[i] for i in idx]
+        tot = sum(row_w)
+        avail = CW - PAD * (len(idx) + 1)
+        cell_h = (CHh - TITLE_H - PAD * (rows + 1)) / rows
+        widths = [avail * w / tot for w in row_w]
+        used = sum(widths) + PAD * (len(idx) - 1)
+        # center a short last row instead of leaving a trailing gap
+        shift = (CW - 2 * PAD - used) / 2.0 if len(idx) < cols else 0.0
+        x0 = PAD + shift
+        for j, i in enumerate(idx):
+            p = rendered[i]
+            cell_w = widths[j]
+            y0 = TITLE_H + PAD + r * (cell_h + PAD)
+            avail_w = cell_w
+            avail_h = cell_h - ROLE_H - 6
+            s = min(avail_w / p["w"], avail_h / p["h"])
+            s = min(s, 1.0)  # never upscale: keeps text readable
+            if s < 0.55:
+                warnings.append(
+                    "panel %s scaled to %.2f (<0.55): text may be too "
+                    "small; enlarge canvas, reduce panel content or "
+                    "increase its share" % (p["id"], s))
+            ox = x0 + (cell_w - p["w"] * s) / 2.0
+            oy = y0 + ROLE_H + 6 + (avail_h - p["h"] * s) / 2.0
+            cells.append({"panel": p["id"], "row": r, "col": j,
+                          "x": x0, "y": y0, "w": cell_w, "h": cell_h,
+                          "scale": round(s, 4), "ox": round(ox, 2),
+                          "oy": round(oy, 2),
+                          # panel-intrinsic geometry + identity, so the
+                          # matplotlib fallback can re-render the master
+                          # page without parsing SVG
+                          "kind": p["kind"], "role": p["role"],
+                          "title": p["title"], "pw": p["w"],
+                          "ph": p["h"], "dir": p["artifacts"].get("dir"),
+                          "weight": row_w[j]})
+            x0 += cell_w + PAD
 
     # --- emit master SVG ---------------------------------------------------
     parts = [
