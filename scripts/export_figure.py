@@ -511,13 +511,19 @@ def export(svg, outdir, formats, dpi):
         out = os.path.join(outdir, "%s.%s" % (base, fmt))
         attempts = []
         tool = None
-        for fn in (try_cairosvg, try_rsvg, try_inkscape, try_chromium,
-                   try_soffice):
+        for fn in (try_cairosvg, try_rsvg, try_inkscape, try_chromium):
             tool, err = fn(svg, out, fmt, dpi)
             attempts.append({"tool": fn.__name__.replace("try_", ""),
                              "ok": bool(tool), "error": err})
             if tool:
                 break
+        if not tool:
+            # LibreOffice headless (SVG import) before any re-draw
+            # fallback: converts the real SVG rather than an
+            # approximation of it
+            tool, err = try_soffice(svg, out, fmt, dpi)
+            attempts.append({"tool": "soffice",
+                             "ok": bool(tool), "error": err})
         if not tool:
             # master page (graphical abstract): layout_ga.json present
             tool, err = try_matplotlib_master(svg, out, fmt, dpi)
