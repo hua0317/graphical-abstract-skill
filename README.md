@@ -15,12 +15,13 @@
 - PDF 文本提取（三选一，按序自动探测，全缺时如实报错）：`pdftotext`
   （poppler，推荐）、PyMuPDF (`fitz`)、`pypdf`。
 - SVG 导出（按序自动探测）：`cairosvg`、`rsvg-convert`、`inkscape`、
-  chromium 系无头浏览器（含常见安装路径探测）；全部缺失时用
-  **matplotlib 主图级回退**从 layout_ga.json 与各面板的 layout.json /
-  chart_data.json / spec.json 重绘整页预览（数值仍取源绑定值，在
-  export_report 中标注 matplotlib-master-fallback）。机制/单面板图
-  另有面板级回退。仅当连 matplotlib 也没有时才交付 SVG 并在报告与
-  exceptions 中如实记录导出失败，不交付降级图。
+  chromium 系无头浏览器（含常见安装路径探测）、**LibreOffice
+  (`soffice`)**（PDF 直接转换；PNG 走 soffice→PDF→`pdftoppm`）；全部
+  缺失时用 **matplotlib 主图级回退**从 layout_ga.json 与各面板的
+  layout.json / chart_data.json / spec.json 重绘整页预览（数值仍取源
+  绑定值，在 export_report 中标注 matplotlib-master-fallback）。
+  机制/单面板图另有面板级回退。仅当连 matplotlib 也没有时才交付 SVG
+  并在报告与 exceptions 中如实记录导出失败，不交付降级图。
 - 中文字体：matplotlib 可用时自动构建 CJK 回退链（`scripts/fonts.py`），
   核对器逐字形检查标签覆盖；有 CJK 文本时强制要求声明的 font_family
   含实际覆盖的字体族（导出渲染器不做逐字形回退），否则按 error 拦截。
